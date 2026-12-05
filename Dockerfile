@@ -1,6 +1,6 @@
 # Docker images use immutable multi-platform manifest digests for Java 21.
 # Keep the tag for human readability; update both digests through Dependabot.
-FROM maven:3.9-eclipse-temurin-21-noble@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
+FROM maven:3.10.0-eclipse-temurin-26-noble@sha256:69a6c37f0a91fca2c9d0cdd684c9c0ea7b1bc00d4196749c24440b2e02ad163d AS build
 WORKDIR /src
 COPY pom.xml ./
 RUN mvn -q -DskipTests dependency:go-offline
