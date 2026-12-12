@@ -62,7 +62,7 @@ docker exec "$name" /bin/sh -ec '
     test "$(id -u)" = 10001
     . /etc/os-release
     test "$ID" = alpine
-    apk -v info -e "openssl>=3.5.9-r1" "libcrypto3>=3.5.9-r1" "libssl3>=3.5.9-r1" \
+    apk -v info -e "openssl>=3.5.10-r0" "libcrypto3>=3.5.10-r0" "libssl3>=3.5.10-r0" \
         "musl>=1.2.6-r3" "libxml2>=2.15.4-r0" "libxml2-16>=2.15.4-r0" "libmspack>=0.12_alpha-r0" \
         "libfontenc>=1.1.10-r0" "clamav-libs>=1.4.7-r0"
     for package in coreutils dash dpkg gnupg libexpat shadow tar wget; do
