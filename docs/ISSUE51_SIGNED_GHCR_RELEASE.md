@@ -76,7 +76,7 @@ docker compose up -d --no-build --pull never
 
 Replace the `<actual_digest...>` placeholder with the release's 64-hex SHA.
 `CLAMAV_WEBUI_IMAGE_REF` is optional; without it, the source Compose file still
-builds and runs `clamav-web-client:local`, as before. The `clamav/clamav:1.4.7`
+builds and runs `clamav-web-client:local`, as before. The `clamav/clamav:1.5.5`
 scanner digest in the source Compose is currently documented as **amd64-only**;
 validate companion scanner images separately for other architectures. This
 is not a limitation of the **multi-arch Web UI** image itself.

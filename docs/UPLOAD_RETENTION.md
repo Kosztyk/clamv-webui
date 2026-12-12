@@ -55,14 +55,14 @@ Job and audit history pruning are independent and **disabled by default**. When 
 
 On POSIX filesystems, new upload/quarantine directories use `0700` and files use `0600`. Files are created privately before bytes are written; cleanup also tightens eligible legacy upload permissions. Filesystems without POSIX attributes retain their native ACL policy and must have restricted ACLs configured by the operator.
 
-Native path scanning requires both identical paths and filesystem read permission. The bundled root Compose now builds `clamav-server:1.4.7-uid10001-local` from [Dockerfile.clamd](../Dockerfile.clamd). Its official ClamAV 1.4.7 base remains pinned by digest. The build changes the `clamav` account to UID/GID 10001, matching the Web UI's private upload owner, while retaining the upstream entrypoint and daemon configuration. Signature/log ownership is adjusted; application configuration, database and quarantine are still not mounted into ClamD. Port 3310 remains unpublished, and only uploads are shared read-only.
+Native path scanning requires both identical paths and filesystem read permission. The [shared-path override](../examples/compose/shared-paths.override.yaml) builds `clamav-server:1.5.5-uid10001-local` using an inline copy of [Dockerfile.clamd](../Dockerfile.clamd). Its official ClamAV 1.5.5 base remains pinned by digest. The build changes the `clamav` account to UID/GID 10001, matching the Web UI's private upload owner, while retaining the upstream entrypoint and daemon configuration. Signature/log ownership is adjusted; application configuration, database and quarantine are still not mounted into ClamD. Port 3310 remains unpublished, and only uploads are shared read-only.
 
 Rebuild **both services** when using the bundled native scanner:
 
 ```bash
 sudo install -d -o 10001 -g 10001 -m 0700 data/uploads
-docker compose config --quiet
-docker compose up -d --build --force-recreate clamav-server clamav-web-client
+docker compose -f docker-compose.yml -f examples/compose/shared-paths.override.yaml config --quiet
+docker compose -f docker-compose.yml -f examples/compose/shared-paths.override.yaml up -d --build --force-recreate clamav-server clamav-web-client
 ```
 
 Keep existing database credentials, conf/data volumes and encryption keys. No schema migration is required. An old prebuilt ClamD image with a different daemon UID cannot read new private uploads just because a path is shared. For a separately managed scanner, align its daemon UID with the upload owner or use INSTREAM:
