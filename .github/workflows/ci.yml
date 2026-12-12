@@ -749,6 +749,20 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint" -oneline
+      - name: Install release signing CLI without registry or OIDC access
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v2.5.3
+      - name: Check release signing and verification flags without publishing
+        run: |
+          set -euo pipefail
+          cosign version
+          for command in sign-blob verify-blob; do
+            cosign "$command" --help | grep -F -- '--new-bundle-format'
+          done
+          for command in attest verify-attestation; do
+            cosign "$command" --help | grep -F -- '--type'
+          done
       - name: hadolint - web application Dockerfile
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
