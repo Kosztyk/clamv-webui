@@ -72,6 +72,15 @@ def build_retry_tests():
                     transfer+'[ERROR] There are test failures.',
                     transfer+'[ERROR] Tests run: 3, Failures: 0, Errors: 1'):
         exercise([failure],False,[])
+    failure = f'>>> ERROR: libmspack: fetch failed\n{secret}\n' + 'BuildKit summary\n'*80
+    with patch.object(mod.subprocess, 'run', return_value=subprocess.CompletedProcess([],1,failure)) as run:
+        try:
+            mod.build_upgrade_image('fixture:next', Path('fixture'), max_attempts=1)
+        except RuntimeError as error:
+            assert 'libmspack source download failed' in str(error) and secret not in str(error)
+        else:
+            raise AssertionError('Failed native package fetch was accepted')
+        assert run.call_count == 1
     print('PASS: bounded Maven transfer retries, redacted errors and blocking compiler/test failures')
 
 
