@@ -40,6 +40,38 @@ class ReleaseDocumentationTests(unittest.TestCase):
         proc=subprocess.run([sys.executable,str(SCRIPT),str(ROOT)],capture_output=True,text=True,timeout=18)
         self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
 
+    def test_local_backups_and_logs_are_ignored_but_rejected_when_packaged(self):
+        names=['startup.log','src/Settings.java.bak','docker-compose.yml.before-upgrade',
+               'examples/compose.yaml.before-20261201']
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)/'repo'
+            subprocess.run(['git','init','-q',root],check=True)
+            (root/'.gitignore').write_bytes((ROOT/'.gitignore').read_bytes())
+            archive=Path(temp)/'source.zip'
+            with zipfile.ZipFile(archive,'w') as out:
+                for name in names:
+                    path=root/name
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    path.write_text('private fixture content')
+                    out.write(path,'source/'+name)
+            # CI uploads logs separately. Auditing the checkout must leave this evidence alone.
+            evidence=root/'artifacts/release-container-logs/compose.log'
+            evidence.parent.mkdir(parents=True)
+            evidence.write_text('diagnostic output')
+            subprocess.run(['git','add','.'],cwd=root,check=True)
+            self.assertEqual(subprocess.check_output(['git','ls-files'],cwd=root,text=True).splitlines(),['.gitignore'])
+            subprocess.run([sys.executable,str(SCRIPT),root],check=True,timeout=8)
+            subprocess.run(['git','add','-f','--',*names],cwd=root,check=True)
+            for source in (root,archive):
+                with self.subTest(source=source):
+                    proc=subprocess.run([sys.executable,str(SCRIPT),source],capture_output=True,text=True,timeout=8)
+                    self.assertNotEqual(proc.returncode,0)
+                    for name in names:
+                        self.assertIn(name+' [deployment backup or log]',proc.stderr)
+                    self.assertNotIn('private fixture content',proc.stderr)
+                    self.assertNotIn(evidence.name,proc.stderr)
+            self.assertEqual(evidence.read_text(),'diagnostic output')
+
     def test_unapproved_rfc1918_in_docs_and_tests_is_blocked_without_printing_ip(self):
         for path in ('README.md','src/test/java/example/SyntheticFixtureTest.java'):
             with self.subTest(path=path),tempfile.TemporaryDirectory() as temp:
