@@ -176,7 +176,7 @@ services:
     restart: unless-stopped
 
   clamav-server:
-    image: clamav/clamav:1.4.7@sha256:b7357e2c1c59480628839df301b0d27923561389b36cf341911e1dd9e02cdd05
+    image: clamav/clamav:1.5.5@sha256:64e30c0bf976198024deb3dc6d5cfe2485fb969c0f73549ba0fdb364b9469614
     container_name: clamav-server
     volumes:
       - clamav-signatures:/var/lib/clamav
@@ -313,7 +313,7 @@ services:
       - ./data:/app/data
       - ./scandir:/scandir:ro
   clamav-server:
-    image: clamav-server:1.4.7-uid10001-local
+    image: clamav-server:1.5.5-uid10001-local
     pull_policy: build
     build:
       context: .

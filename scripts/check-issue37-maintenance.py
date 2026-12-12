@@ -16,6 +16,12 @@ checks={
  'builder/runtime images are pinned by immutable full digests': len(re.findall(r'^FROM .*@sha256:[0-9a-f]{64}(?:\s|$)',D,re.M))==3,
  'runtime never installs scanner packages': 'util-linux-misc' in runtime
      and re.search(r'(?m)^\s*apk add[^\n]*\b(?:clamav-daemon|freshclam)\b', runtime_commands) is None,
+ 'signed stable OpenSSL packages in build and runtime': '/alpine/edge/' not in D
+     and 'openssl-dev>=3.5.10-r0' in extraction
+     and all(f'{name}>=3.5.10-r0' in extraction
+             and f'{name}>=3.5.10-r0' in runtime
+             and f'{name}>=3.5.10-r0' in (r/'scripts/issue37-smoke.sh').read_text()
+             for name in ('openssl','libssl3','libcrypto3')),
  'monitor copied from dedicated stage': 'abuild -F' in extraction and 'clamav-libs-' in extraction
      and 'COPY --from=clamdtop-extract' in runtime,
  'final filesystem comes from patched runtime': 'FROM scratch\nCOPY --from=runtime-rootfs / /' in D,

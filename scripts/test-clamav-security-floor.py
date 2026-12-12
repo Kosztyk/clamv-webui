@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Fail closed if the release regresses below the ClamAV 1.4.7 security patch."""
+"""Verify the Web UI’s native monitor and the separate scanner image independently."""
 from pathlib import Path
 import json
-import re
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.4.7"
-APK = "1.4.7-r0"
+SCANNER_VERSION = "1.5.5"
 SOURCE_SHA256 = "3f93bf28b193677d09427a19602bf07af30629edbce93fd7f92b92a64e75c027"
-SCANNER_DIGEST = "sha256:b7357e2c1c59480628839df301b0d27923561389b36cf341911e1dd9e02cdd05"
-SCANNER_IMAGE = f"clamav/clamav:{VERSION}@{SCANNER_DIGEST}"
+SCANNER_DIGEST = "sha256:64e30c0bf976198024deb3dc6d5cfe2485fb969c0f73549ba0fdb364b9469614"
+SCANNER_IMAGE = f"clamav/clamav:{SCANNER_VERSION}@{SCANNER_DIGEST}"
 
 checks = 0
 def check(condition, message):
@@ -42,8 +40,8 @@ check('! apk info -e clamav' in dockerfile and '! apk info -e clamav' in smoke,
       "final runtime explicitly rejects the ClamAV meta-package while retaining the 1.4.7 libraries")
 
 pin = json.loads((ROOT / "docs/security/clamd-image-pin.json").read_text())
-check(pin["image"] == SCANNER_IMAGE and pin["tag"] == VERSION and pin["digest"] == SCANNER_DIGEST,
-      "default ClamD service pin is the verified official 1.4.7 index")
+check(pin["image"] == SCANNER_IMAGE and pin["tag"] == SCANNER_VERSION and pin["digest"] == SCANNER_DIGEST,
+      f"default ClamD service pin is the verified official {SCANNER_VERSION} index")
 check(pin.get("platforms") == [{"architecture": "amd64", "os": "linux"}],
       "scanner pin documents only the runtime platform verified on Docker Hub")
 
@@ -52,7 +50,8 @@ for rel in [
     "examples/compose/shared-paths.override.yaml", "examples/compose/standalone-h2.yaml",
 ]:
     text = (ROOT / rel).read_text()
-    check(SCANNER_IMAGE in text, f"{rel} uses the verified ClamAV 1.4.7 scanner pin")
+    check("clamav/clamav:1.4.7" not in text, f"{rel} has no stale scanner image")
+    check(SCANNER_IMAGE in text, f"{rel} uses the verified ClamAV {SCANNER_VERSION} scanner pin")
 
 # Historical validation records may truthfully mention 1.4.6. Build/runtime sources may not.
 for rel in [

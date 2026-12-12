@@ -216,8 +216,8 @@ MCP URL is distinct from the upstream Web UI REST URL.
 
 ## Build and validate
 
-Building requires Go 1.25+; the release builder uses Go 1.26.11. Dependencies are
-pinned in `cli/go.mod` and `cli/go.sum`; third-party notices and license texts are
+The module requires Go 1.25+ and selects Go 1.26.12 for builds. Dependencies are
+pinned in `cli/go.mod` and `cli/go.sum`. Third-party notices and license texts are
 under `cli/THIRD_PARTY_NOTICES.md` and `cli/third_party/licenses`.
 
 ```bash
