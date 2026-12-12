@@ -208,8 +208,8 @@ server's documented trusted-forwarded-header configuration.
 
 ## Build, test and release
 
-Go 1.25+ is required only when building from source. Release binaries in this
-distribution were built with Go 1.26.11. MCP support uses the pinned official Go
+Go 1.25+ is required only when building from source. The source build now
+selects Go 1.26.12 through the toolchain directive in `go.mod`. MCP support uses the pinned official Go
 MCP SDK and its dependencies in `go.mod`/`go.sum`; the executable still needs no
 additional runtime. See `THIRD_PARTY_NOTICES.md` for dependency licenses.
 
