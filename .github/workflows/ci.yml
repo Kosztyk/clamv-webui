@@ -103,6 +103,8 @@ jobs:
         run: |
           python3 scripts/check-issue36-h2-source.py
           python3 scripts/check-issue37-maintenance.py
+          python3 scripts/test-clamav-security-floor.py
+          python3 scripts/test-docker-maven-dependencies.py
           python3 scripts/check-issue38-clamdtop-security.py
           python3 scripts/check-issue38-config-center.py
           python3 scripts/check-issue39-security.py

@@ -3,7 +3,8 @@
 FROM maven:3.9-eclipse-temurin-21-noble@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
 WORKDIR /src
 COPY pom.xml ./
-RUN mvn -q -DskipTests dependency:go-offline
+COPY scripts/docker-maven-dependencies.sh /tmp/docker-maven-dependencies.sh
+RUN sh /tmp/docker-maven-dependencies.sh
 COPY src ./src
 COPY dashboards ./dashboards
 RUN mvn -B -q verify
