@@ -35,10 +35,10 @@ exit 9
 
     def test_temporary_server_failures(self):
         self.run_step(["Could not transfer artifact from central: status code: 429, reason phrase: Too Many Requests",
-                       "Could not transfer metadata from central: HTTP Status: 503"], 0, ["15", "30"])
+                       "Could not transfer metadata from central: HTTP Status: 503"], 0, ["30", "60"])
 
     def test_persistent_rate_limit_fails(self):
-        self.run_step(["Could not transfer artifact from central: status code: 429"] * 3, 9, ["15", "30"])
+        self.run_step(["Could not transfer artifact from central: status code: 429"] * 4, 9, ["30", "60", "120"])
 
     def test_other_errors_are_not_retried(self):
         for error in ("Invalid POM", "Could not transfer artifact: status code: 403", "Unexpected 503"):
