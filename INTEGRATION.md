@@ -86,11 +86,11 @@ These settings live in the server environment, not the legacy GUI Settings form.
 
 ## Build/test from source
 
-Java 17+ and Maven 3.9+:
+Java 21+ and Maven 3.9+
 
 ```bash
 mvn test
 mvn package
 ```
 
-The Dockerfile continues to build with Java 21 and preserves the native clamdtop binary/PTY setup. See `VALIDATION.md` for the checks actually run on this update.
+The Dockerfile uses Maven 3.10.0 on JDK 26 to build for Java 21 and preserves the native clamdtop binary/PTY setup. See `VALIDATION.md` for the checks actually run on this update.

@@ -74,7 +74,7 @@ def build_upgrade_image(image: str, context: Path, *, max_attempts: int = 4) -> 
             if failure:
                 reason = f'{failure[1]} source download failed'
             raise RuntimeError(f'Docker build failed on attempt {attempt} (exit={result.returncode}, {reason})')
-        delay = 30 * 2**(attempt-1) + secrets.randbelow(15)
+        delay = (60 if status == "429" else 30) * 2**(attempt-1) + secrets.randbelow(15)
         print(f'Maven transfer HTTP {status}. Retrying Docker build in {delay}s '
               f'(attempt {attempt+1}/{max_attempts}).', flush=True)
         time.sleep(delay)
