@@ -354,7 +354,7 @@ docker build --pull -t clamav-web-client:2.1.0-local .
 docker scout cves local://clamav-web-client:2.1.0-local
 ```
 
-The Dockerfile builds the application using Maven/Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
+The Dockerfile builds the application using Maven 3.10.0 and JDK 26 targeting Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
 
 ```yaml
 services:

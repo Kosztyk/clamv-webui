@@ -149,7 +149,14 @@ def check(root: Path) -> None:
             'CodeQL scanner must use the language matrix and extended queries')
     require('go build ./...' in ci_text and 'mvn -B -ntp -DskipTests package' in ci_text,
             'Both compiled languages need manual CodeQL builds')
-    require('github/codeql-action/analyze@' in ci_text, 'CodeQL analysis upload required')
+    # Both phases exchange private state whose format can change between releases.
+    codeql_steps = [step['uses'].split('@') for step in cql['steps']
+                    if step.get('uses', '').startswith('github/codeql-action/')]
+    require([action for action, _ in codeql_steps] ==
+            ['github/codeql-action/init', 'github/codeql-action/analyze'],
+            'Initialize and analyze each language in order')
+    require(len({ref for _, ref in codeql_steps}) == 1,
+            'CodeQL init and analyze must use the same commit')
     # Release still scans again on tag and verifies GHCR digest before tags.
     tag_tests = release['jobs']['release-tests']['steps']
     release_image = [s for s in tag_tests if s.get('uses', '').startswith('aquasecurity/trivy-action@') and s.get('with', {}).get('scan-type') == 'image']

@@ -1,4 +1,4 @@
-# Docker images use immutable multi-platform manifest digests for Java 21.
+# The pinned JDK 26 builder targets the Java 21 runtime.
 # Keep the tag for human readability; update both digests through Dependabot.
 FROM maven:3.10.0-eclipse-temurin-26-noble@sha256:69a6c37f0a91fca2c9d0cdd684c9c0ea7b1bc00d4196749c24440b2e02ad163d AS build
 WORKDIR /src

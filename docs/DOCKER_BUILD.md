@@ -28,8 +28,9 @@ procedure and copyable runtime checks, including local HTTPS with a self-signed
 certificate. [Update notes](UPDATE_NOTES_2026_10_31.md) summarize compatibility
 and the optional settings.
 
-The build uses Maven with Java 21 inside its build stage and runs `mvn verify`,
-including tests. The runtime stage contains the Java application, native
+The build stage uses Maven 3.10.0 with JDK 26, targets Java 21 and runs
+`mvn verify` including tests. CI checks the packaged application bytecode and
+the running Java version. The Java 21 runtime contains the application, native
 `clamdtop` and its PTY helper. Java, Maven and Go are not required on the Docker
 host. The standalone CLI/MCP binaries under `cli/dist` run separately; this
 Dockerfile builds the Web UI container.

@@ -12,6 +12,8 @@ The test suite retains deliberately synthetic credentials and representative pub
 
 Excluded runtime files include populated `.env`, data volumes/databases, recovery/bootstrap credentials, encryption keys, saved GUI settings/audits and private TLS/truststore files. Ignore rules keep these out of normal Git additions and the Docker build context. The publisher rejects runtime credential files, unsafe paths, duplicate archive members and symbolic links before authentication or extraction.
 
+Keep server logs (`*.log`), backup files (`*.bak`) and deployment snapshots (`*.yml.before-*`, `*.yaml.before-*`) outside source packages. Git and Docker ignore these local files. The source audit rejects them even if someone forces them into Git or adds them directly to a ZIP. CI stores diagnostic logs separately from the source ZIP.
+
 ## File integrity
 
 `SOURCE_MANIFEST.sha256` lists every application-package file except the manifest itself. The publisher verifies ZIP CRCs, manifest paths/file counts and every SHA-256 entry before preparing a repository update. Its `--check` mode is offline and requires no GitHub login:
