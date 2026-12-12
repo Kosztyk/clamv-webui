@@ -73,7 +73,11 @@ def main():
             r'(?m)^\s*-?\s*uses:\s*(hadolint/hadolint-action@[0-9a-f]{40})(?=\s|$)', original)
         assert len(hadolint_refs) == 3 and len(set(hadolint_refs)) == 1, (
             'All three Dockerfile checks must use the same pinned Hadolint action')
+        analyze = re.search(r'github/codeql-action/analyze@([0-9a-f]{40})', original)
+        assert analyze, 'Expected a pinned CodeQL analysis step'
+        other_ref = '1' * 40 if analyze[1] == '0' * 40 else '0' * 40
         mutations = [
+            (analyze[0], 'github/codeql-action/analyze@' + other_ref, 'Mixed CodeQL commits rejected'),
             ("exit-code: '1'", "exit-code: '0'", 'Nonblocking vulnerability scan rejected'),
             ('severity: HIGH,CRITICAL', 'severity: CRITICAL', 'Critical-only scan rejected'),
             ('languages: ${{ matrix.language }}', 'languages: java-kotlin', 'Missing JS/Go analysis rejected'),
