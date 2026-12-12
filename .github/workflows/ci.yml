@@ -222,6 +222,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          # Keep this profile's extra plugins out of the default immutable cache key.
+          cache-dependency-path: |
+            pom.xml
+            scripts/issue53-prepare-baseline.py
       - name: Select immutable PR/push base for static analysis comparison
         id: base
         env:
@@ -362,6 +366,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          # Keep this profile's extra plugins out of the default immutable cache key.
+          cache-dependency-path: |
+            pom.xml
+            src/test/java/info/trizub/clamav/webclient/db/Phase2DatabaseIT.java
       - name: Test vendor Flyway migrations with Testcontainers
         env:
           DB_VENDOR: ${{ matrix.vendor }}
