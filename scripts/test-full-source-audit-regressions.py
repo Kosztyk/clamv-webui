@@ -46,8 +46,11 @@ def check() -> None:
     updated = prepare.inject(pom, sample_base)
     assert updated.count('<id>ci-quality</id>') == 1
     assert '<version>outdated</version>' not in updated
-    assert '<version>3.4.0</version>' in updated
-    ET.fromstring(updated)
+    expected = prepare.RE.search(pom).group(1)
+    assert expected in updated, 'Baseline scanner configuration differs from candidate'
+    profile = ET.fromstring(updated).find("profiles/profile[id='ci-quality']")
+    version = profile.findtext("build/plugins/plugin[artifactId='spotless-maven-plugin']/version")
+    assert version and version.strip(), 'Missing Spotless version in baseline'
     print('PASS: old ci-quality profile replaced with current scanner configuration')
 
     assert '-Dspotless.ratchet.ref=HEAD^' in release
