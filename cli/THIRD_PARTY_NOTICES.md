@@ -5,7 +5,7 @@ The standalone binaries include the Go runtime/standard library (see `GO-LICENSE
 | Module | Version | License text |
 |---|---|---|
 | `github.com/google/jsonschema-go` | `v0.4.3` | [LICENSE](third_party/licenses/github.com_google_jsonschema-go-v0.4.3.txt) |
-| `github.com/modelcontextprotocol/go-sdk` | `v1.8.0` | [LICENSE](third_party/licenses/github.com_modelcontextprotocol_go-sdk-v1.8.0.txt) |
+| `github.com/modelcontextprotocol/go-sdk` | `v1.9.1` | [LICENSE](third_party/licenses/github.com_modelcontextprotocol_go-sdk-v1.9.1.txt) |
 | `github.com/segmentio/asm` | `v1.1.3` | [LICENSE](third_party/licenses/github.com_segmentio_asm-v1.1.3.txt) |
 | `github.com/segmentio/encoding` | `v0.5.4` | [LICENSE](third_party/licenses/github.com_segmentio_encoding-v0.5.4.txt) |
 | `github.com/yosida95/uritemplate/v3` | `v3.0.2` | [LICENSE](third_party/licenses/github.com_yosida95_uritemplate_v3-v3.0.2.txt) |
@@ -14,4 +14,4 @@ The standalone binaries include the Go runtime/standard library (see `GO-LICENSE
 | `golang.org/x/sys` | `v0.44.0` | [LICENSE](third_party/licenses/golang.org_x_sys-v0.44.0.txt) |
 | `golang.org/x/time` | `v0.15.0` | [LICENSE](third_party/licenses/golang.org_x_time-v0.15.0.txt) |
 
-These modules were identified from the executable's linked package graph using Go 1.26.11. Module checksums are retained in `go.sum`. No dependency source code has been modified.
+The CLI uses the module versions listed in `go.mod` with Go 1.26.12. Module checksums are retained in `go.sum`. No dependency source code has been modified.

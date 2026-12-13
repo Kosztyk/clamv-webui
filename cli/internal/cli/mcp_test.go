@@ -206,6 +206,26 @@ func TestMCPDiscoveryToolsAndResources(t *testing.T) {
 	}
 }
 
+func TestMCPEndpointIDNumberForms(t *testing.T) {
+	// Check the exact integer that reaches the REST API after SDK decoding.
+	for literal, want := range map[string]int64{"3.0": 3, "1e2": 100, "9007199254740993": 9007199254740993} {
+		t.Run(literal, func(t *testing.T) {
+			b, _ := testMCPBridge(t, func(w http.ResponseWriter, r *http.Request) {
+				var payload struct {
+					EndpointID int64 `json:"endpointId"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.EndpointID != want {
+					t.Errorf("endpoint_id %s reached the API as %d, want %d (decode error %v)", literal, payload.EndpointID, want, err)
+				}
+				w.WriteHeader(http.StatusAccepted)
+				writeJSON(w, map[string]string{"jobId": "number-form"})
+			})
+			session := mcpSession(t, b.server("2.1.0"))
+			mcpCall(t, session, "clamav_scan_path", map[string]any{"path": "/scan", "endpoint_id": json.Number(literal)}, false)
+		})
+	}
+}
+
 func TestMCPRejectsInvalidArgumentsAndKeepsAPIAuthorization(t *testing.T) {
 	var calls atomic.Int64
 	b, _ := testMCPBridge(t, func(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +242,7 @@ func TestMCPRejectsInvalidArgumentsAndKeepsAPIAuthorization(t *testing.T) {
 		{"clamav_scan_file", map[string]any{"file_path": 42}},
 		{"clamav_scan_file", map[string]any{"file_path": "relative.bin"}},
 		{"clamav_scan_path", map[string]any{"path": "/scan", "endpoint_id": -1}},
+		{"clamav_scan_path", map[string]any{"path": "/scan", "endpoint_id": json.Number("3.5")}},
 		{"clamav_scan_path", map[string]any{"path": "/scan\nVERSION"}},
 		{"clamav_get_job", map[string]any{"job_id": "../../tokens"}},
 		{"clamav_check_health", map[string]any{"unexpected": "argument"}},
