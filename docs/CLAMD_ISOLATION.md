@@ -61,10 +61,10 @@ It publishes `127.0.0.1:3310:3310`. This limits network reachability and does no
 The native-path scanner is now a local UID-aligned build from `Dockerfile.clamd`, with its official base pinned to:
 
 ```text
-clamav/clamav:1.5.5@sha256:64e30c0bf976198024deb3dc6d5cfe2485fb969c0f73549ba0fdb364b9469614
+clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
 ```
 
-The [pin manifest](security/clamd-image-pin.json) links to the Docker Hub record for the pinned index and its Linux amd64 image. Check the target platform separately before deploying on another architecture. Existing `CLAMAV_BASE_IMAGE` values in `.env` override the root Compose default.
+The [pin manifest](security/clamd-image-pin.json) records the immutable registry digest and links to the Docker Hub tag. CI builds the pinned image on Linux amd64 and checks the live scanner version. Check the target platform separately before deploying on another architecture. Existing `CLAMAV_BASE_IMAGE` values in `.env` override the root Compose default.
 
 The INSTREAM configurations use the official image directly. The shared-path override derives `clamav-server:1.5.5-uid10001-local` from the pinned base, changing only the scanner account IDs and signature/log ownership. Rebuild both services when upgrading to private uploads. A digest fixes the upstream base image. FreshClam still updates signatures independently of the engine image. Review and refresh the image pin when applying upstream engine or base-image security updates.
 
