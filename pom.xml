@@ -7,7 +7,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.0.9</version>
+		<version>4.2.0</version>
 		<relativePath />
 	</parent>
 
@@ -47,7 +47,7 @@
         <!-- First enforced coverage floor; raise after the first real CI JaCoCo report. -->
         <jacoco.minimum.line.coverage>0.82</jacoco.minimum.line.coverage>
         <spotless.ratchet.ref>origin/main</spotless.ratchet.ref>
-		<!-- Boot 4.0.9 manages the fixes listed in docs/SECURITY_DEPENDENCY_UPDATE.md. -->
+		<!-- Preserve the reviewed PostgreSQL driver across Spring Boot parent updates. -->
 		<postgresql.version>42.7.15</postgresql.version>
 		<!-- Override Boot's older HTTP stack: fixes CVE-2026-64607/54399/54428. -->
 		<httpclient5.version>5.6.5</httpclient5.version>

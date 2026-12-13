@@ -61,7 +61,8 @@ public class AuthenticationProviderProber {
                 .scope(
                     OidcScopes.parse(options.getOrDefault("scopes", "openid,profile,email,groups")))
                 .build();
-        if (!registration.getProviderDetails().getIssuerUri().equals(options.get("issuer")))
+        String discovered = registration.getProviderDetails().getIssuerUri();
+        if (!ExternalOidcUserService.matchesIssuer(options.get("issuer"), discovered))
           throw new IllegalArgumentException("OIDC discovery issuer mismatch");
       }
     } catch (Exception e) {

@@ -16,7 +16,43 @@ import javax.net.ssl.*;
 public final class StartTlsJndiMismatchProbe {
   private StartTlsJndiMismatchProbe() {}
 
+  @FunctionalInterface
+  interface Probe {
+    void run(String url, SSLSocketFactory factory) throws Exception;
+  }
+
   public static void verify() throws Exception {
+    withServer(StartTlsJndiMismatchProbe::verifyJndi);
+  }
+
+  private static void verifyJndi(String url, SSLSocketFactory factory) throws Exception {
+    Hashtable<String, Object> environment = new Hashtable<>();
+    environment.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.ldap.LdapCtxFactory");
+    environment.put(Context.PROVIDER_URL, url);
+    environment.put(Context.SECURITY_AUTHENTICATION, "none");
+    InitialLdapContext context = new InitialLdapContext(environment, null);
+    try {
+      StartTlsResponse tls = (StartTlsResponse) context.extendedOperation(new StartTlsRequest());
+      boolean rejected = false;
+      try {
+        tls.negotiate(factory);
+      } catch (IOException expected) {
+        if (!(expected instanceof SSLPeerUnverifiedException)
+            || expected.getMessage() == null
+            || !expected.getMessage().toLowerCase(java.util.Locale.ROOT).contains("hostname"))
+          throw new AssertionError(
+              "StartTLS was rejected for a reason other than hostname mismatch", expected);
+        rejected = true;
+      }
+      if (!rejected)
+        throw new AssertionError(
+            "Trusted but hostname-mismatched StartTLS certificate was accepted");
+    } finally {
+      context.close();
+    }
+  }
+
+  static void withServer(Probe probe) throws Exception {
     Path keystore = Files.createTempFile("clamav-ldap-mismatched-san-", ".p12");
     try {
       Files.delete(keystore); // keytool requires a new path
@@ -73,36 +109,7 @@ public final class StartTlsJndiMismatchProbe {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
           Future<?> server = executor.submit(() -> serve(listener, serverTls));
-          Hashtable<String, Object> environment = new Hashtable<>();
-          environment.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.ldap.LdapCtxFactory");
-          environment.put(
-              Context.PROVIDER_URL,
-              "ldap://"
-                  + listener.getInetAddress().getHostAddress()
-                  + ":"
-                  + listener.getLocalPort());
-          environment.put(Context.SECURITY_AUTHENTICATION, "none");
-          InitialLdapContext context = new InitialLdapContext(environment, null);
-          try {
-            StartTlsResponse tls =
-                (StartTlsResponse) context.extendedOperation(new StartTlsRequest());
-            boolean rejected = false;
-            try {
-              tls.negotiate(clientTls.getSocketFactory());
-            } catch (IOException expected) {
-              if (!(expected instanceof SSLPeerUnverifiedException)
-                  || expected.getMessage() == null
-                  || !expected.getMessage().toLowerCase(java.util.Locale.ROOT).contains("hostname"))
-                throw new AssertionError(
-                    "StartTLS was rejected for a reason other than hostname mismatch", expected);
-              rejected = true;
-            }
-            if (!rejected)
-              throw new AssertionError(
-                  "Trusted but hostname-mismatched StartTLS certificate was accepted");
-          } finally {
-            context.close();
-          }
+          probe.run("ldap://127.0.0.1:" + listener.getLocalPort(), clientTls.getSocketFactory());
           server.get(8, TimeUnit.SECONDS);
         } finally {
           listener.close();
