@@ -7,6 +7,9 @@ url="https://www.cabextract.org.uk/libmspack/"
 arch="all"
 license="LGPL-2.1-only"
 subpackages="$pkgname-dev"
+# abuild tries this source cache first, then the publisher. Both must match
+# the pinned digest below. Preserve an operator's own distfiles mirror.
+: "${DISTFILES_MIRROR:=https://distcache.freebsd.org/ports-distfiles}"
 source="${url}libmspack-0.12alpha.tar.gz"
 builddir="$srcdir/libmspack-0.12alpha"
 

@@ -62,9 +62,9 @@ def build_retry_tests():
                 assert invocation.kwargs['stderr']==subprocess.STDOUT
 
     exercise([],True,[])
-    exercise([transfer,transfer.replace('429','503')],True,[30,60])
-    exercise([transfer]*4,False,[30,60,120])
-    exercise([transfer,'[ERROR] COMPILATION ERROR'],False,[30])
+    exercise([transfer,transfer.replace('429','503')],True,[60,60])
+    exercise([transfer]*4,False,[60,120,240])
+    exercise([transfer,'[ERROR] COMPILATION ERROR'],False,[60])
     for failure in (transfer.replace('429','404'),transfer.replace('[ERROR]','[WARNING]'),
                     'failed to fetch docker image: status code: 429',
                     '[ERROR] API test expected HTTP 200 but received HTTP 503',
@@ -72,6 +72,15 @@ def build_retry_tests():
                     transfer+'[ERROR] There are test failures.',
                     transfer+'[ERROR] Tests run: 3, Failures: 0, Errors: 1'):
         exercise([failure],False,[])
+    failure = f'>>> ERROR: libmspack: fetch failed\n{secret}\n' + 'BuildKit summary\n'*80
+    with patch.object(mod.subprocess, 'run', return_value=subprocess.CompletedProcess([],1,failure)) as run:
+        try:
+            mod.build_upgrade_image('fixture:next', Path('fixture'), max_attempts=1)
+        except RuntimeError as error:
+            assert 'libmspack source download failed' in str(error) and secret not in str(error)
+        else:
+            raise AssertionError('Failed native package fetch was accepted')
+        assert run.call_count == 1
     print('PASS: bounded Maven transfer retries, redacted errors and blocking compiler/test failures')
 
 
