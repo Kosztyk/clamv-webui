@@ -96,6 +96,24 @@ class UnixClamdProtocolTest {
   }
 
   @Test
+  void rejectsStreamLimitErrorsAndIncompleteVerdicts() {
+    for (String response :
+        new String[] {
+          "INSTREAM size limit exceeded. ERROR\0",
+          "INSTREAM: Size limit reached. ERROR\0",
+          "not OK\0",
+          ": OK\0",
+          "stream: FOUND\0",
+          "stream:    FOUND\0"
+        }) {
+      var wire = new Wire(response);
+      assertThatThrownBy(() -> wire.client().scan(new ByteArrayInputStream(new byte[1])))
+          .isInstanceOf(IOException.class);
+      assertThat(wire.closed).isTrue();
+    }
+  }
+
+  @Test
   void errorsEmptyRepliesAndTimeoutsNeverBecomeCleanResultsAndAlwaysClose() throws Exception {
     for (String response : new String[] {"", "/file: Access denied ERROR\0", "garbage\0"}) {
       var wire = new Wire(response);
