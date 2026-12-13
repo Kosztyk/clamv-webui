@@ -1,10 +1,14 @@
-# OIDC configuration compatibility (v2.1.0)
+# OIDC configuration compatibility (v2.1.1)
 
-> **Current v2.1.0 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
+> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
 
 Issue #4 now supports the requested standard Spring configuration in the existing
 native OIDC authorization-code flow. The OAuth2 client dependency, login button,
 claim-to-role mapping and local recovery login are retained. No migration is needed.
+
+## Upgrade checks for 2.1.1
+
+Keep a local administrator session available. Run **Test connection** in Configuration Center and confirm that the discovery document's `issuer` exactly matches the configured HTTPS issuer, including any trailing slash. Then sign in with a mapped test account. The returned issuer must match exactly and the `sub` claim must contain a nonblank subject. A successful discovery check alone cannot verify the user's claims or group mapping.
 
 ## Standard variables
 
@@ -29,12 +33,9 @@ it does not change the existing callback URL.
 
 ## Configuration precedence
 
-1. Admin-saved authentication settings override startup settings after restart,
-   including an explicitly disabled OIDC provider and saved scopes.
-2. Explicit `clamav.identity.oidc.*` / existing `CLAMAV_IDENTITY_OIDC_*` values
-   override the equivalent standard property. An explicit
-   `CLAMAV_IDENTITY_OIDC_ENABLED=false` prevents automatic activation.
-3. The four standard Spring properties supply otherwise missing startup values.
+1. Deployment values take priority over saved settings. Explicit `clamav.identity.oidc.*` and `CLAMAV_IDENTITY_OIDC_*` values override the equivalent standard Spring property. Setting `CLAMAV_IDENTITY_OIDC_ENABLED=false` prevents automatic activation.
+2. The four standard Spring properties supply otherwise missing startup values.
+3. For unlocked fields, Configuration Center settings take priority over earlier authentication settings. Check the source of each field before saving and restart when indicated.
 
 Legacy-only configuration keeps its existing explicit enable switch. Existing
 client-secret files are retained and are not combined with a standard inline
@@ -67,7 +68,7 @@ keep the existing `CLAMAV_IDENTITY_OIDC_CLIENT_SECRET_FILE` mechanism and explic
 
 Scopes can be configured using the standard `..._SCOPE` variable,
 `CLAMAV_IDENTITY_OIDC_SCOPES`, `clamav.identity.oidc.scopes`, or **Requested scopes**
-under **Admin → Authentication → OIDC / SSO**. Comma-separated and space-separated
+in **Administration → Configuration center**. Comma-separated and space-separated
 lists are accepted and duplicates are removed. The `openid` scope is required.
 Invalid scope input cannot replace saved settings. Saving scopes refreshes the
 client registration used for subsequent authorization requests.

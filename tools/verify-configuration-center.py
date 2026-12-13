@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,6 +19,15 @@ import urllib.request
 ADMIN_PASSWORD = 'PackagedConfigurationCenterTestAdmin456'
 SECRET = 'packaged-synthetic-db-password'
 checks = 0
+
+
+def default_jar():
+    """Find the application JAR from the project's canonical Maven version."""
+    root = Path(__file__).resolve().parents[1]
+    version = subprocess.check_output(
+        [sys.executable, str(root / 'scripts/check-versions.py'), '--print-version'], text=True
+    ).strip()
+    return root / 'target' / f'clamav-web-client-{version}.jar'
 
 
 def check(condition, description):
@@ -129,7 +139,7 @@ class Application:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--jar', type=Path, default=Path('target/clamav-web-client-2.1.0.jar'))
+    parser.add_argument('--jar', type=Path, default=default_jar())
     args = parser.parse_args()
     jar = args.jar.resolve()
     if not jar.is_file():

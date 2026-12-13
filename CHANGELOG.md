@@ -11,6 +11,30 @@ The entries below describe released source when a dated version heading is prese
 
 _No unreleased user-visible changes yet._
 
+## [2.1.1] - 2026-12-13
+
+### Fixed
+
+- A truncated or malformed ClamD reply now produces a scan error. TCP and Unix socket clients require a complete verdict before reporting a clean file.
+- The full-source publisher checks the archive folder and Maven version together before contacting GitHub. Source audits catch local backup and log files.
+- Docker builds retry temporary Maven download failures and can use a checksum-verified fallback for native sources. Separate CI caches keep package-only builds from leaving test dependencies out.
+- Image promotion can now authenticate the final GitHub tag check before changing registry tags.
+
+### Security
+
+- OIDC rejects incomplete identities and verifies the issuer and subject. Added regression coverage for LDAP StartTLS hostname mismatches.
+- Updated the bundled ClamD image to a pinned ClamAV 1.5.5 build for Linux amd64 and raised the OpenSSL package floor.
+
+### Changed
+
+- Updated Spring Boot to 4.2.0, PostgreSQL JDBC to 42.7.15, the ClamAV client to 2.3.0 and the Go MCP SDK to 1.9.1. Tests cover exact integer endpoint IDs.
+- The Docker build uses Maven 3.10.0 and JDK 26. The application still targets Java 21. CI tests on Java 21 and 25.
+- Updated CLI, server, deployment and recovery guides. See the [2.1.1 upgrade notes](docs/RELEASE_NOTES_V2_1_1.md).
+
+### Upgrading
+
+- No new Flyway migration or API v1 contract change since 2.1.0. Preserve the database, encryption key, configuration, mounts and application data. Existing external scanners are managed separately.
+
 ## [2.1.0] - 2026-11-22
 
 ### Audited source refresh
@@ -106,7 +130,9 @@ _No unreleased user-visible changes yet._
 
 - Historical GitHub release `V1.0.0`. Earlier history is preserved in Git.
 
-[Unreleased]: https://github.com/Kosztyk/clamv-webui/compare/V2.0.0...main
+[Unreleased]: https://github.com/Kosztyk/clamv-webui/compare/v2.1.1...main
+[2.1.1]: https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1
+[2.1.0]: https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Kosztyk/clamv-webui/releases/tag/V2.0.0
 [1.0.0]: https://github.com/Kosztyk/clamv-webui/releases/tag/V1.0.0
 

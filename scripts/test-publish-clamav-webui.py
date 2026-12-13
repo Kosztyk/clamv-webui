@@ -8,14 +8,16 @@ import subprocess
 import tempfile
 import unittest
 import warnings
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 PUBLISH=ROOT/'publish-clamav-webui.sh'
 REPOSITORY='example-owner/example-repo'
-ARCHIVE_ROOT='clamav-webui-v2.1.0'  # Must match publish-clamav-webui.sh
+VERSION=ET.parse(ROOT/'pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version')
+ARCHIVE_ROOT=f'clamav-webui-v{VERSION}'  # Must match publish-clamav-webui.sh
 FIXTURE={
- 'pom.xml':'<project><version>2.1.0</version></project>\n',
+ 'pom.xml':f'<project xmlns="http://maven.apache.org/POM/4.0.0"><version>{VERSION}</version></project>\n',
  'Dockerfile':'# Synthetic publisher fixture only\n',
  '.gitignore':'# Synthetic publisher fixture only\n',
  'conf/clamav-web-client.properties.example':'# Synthetic placeholder config\n',
@@ -89,9 +91,16 @@ else:sys.exit('Unexpected gh invocation')
         result=self.run_publisher(self.archive(),'--check');self.assertEqual(result.returncode,0,result.stdout)
         self.assertIn('validation passed',result.stdout);self.assertFalse(self.events.exists())
     def test_legacy_archive_root_is_rejected_before_authentication(self):
-        result=self.run_publisher(self.archive(root='clamv-webui-v2.1.0'),'--check')
+        for root in (f'clamv-webui-v{VERSION}','clamav-webui-v2.1.0'):
+            with self.subTest(root=root):
+                result=self.run_publisher(self.archive(root=root),'--check')
+                self.assertNotEqual(result.returncode,0,result.stdout)
+                self.assertIn(f'Use the complete prepared v{VERSION} source ZIP',result.stdout)
+                self.assertFalse(self.events.exists())
+    def test_pom_mismatch_is_rejected_before_authentication(self):
+        result=self.run_publisher(self.archive(extra={'pom.xml':'<project><version>2.1.0</version></project>'}))
         self.assertNotEqual(result.returncode,0,result.stdout)
-        self.assertIn('Use the complete prepared v2.1.0 source ZIP',result.stdout)
+        self.assertIn('Archive POM version does not match',result.stdout)
         self.assertFalse(self.events.exists())
     def test_direct_push_preserves_history_and_replaces_the_complete_tracked_snapshot(self):
         result=self.run_publisher(self.archive());self.assertEqual(result.returncode,0,result.stdout)

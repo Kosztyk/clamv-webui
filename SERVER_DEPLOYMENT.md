@@ -1,14 +1,8 @@
-# Build and deploy the complete application
+# Build and deploy ClamAV Web UI v2.1.1
 
-This archive contains the full application: Java source, templates, static
-assets, database migrations, monitoring dashboards, CLI/MCP source and release
-assets, documentation and all earlier fixes. Issues #10, #11 and #12 are
-implemented directly in the Dockerfile, application code and configuration.
-Direct HTTP setup works at the application's published port, with explicit on-page confirmation for credential submission; no reverse proxy or preconfigured URL is required. The Configuration Center is also built in; see [minimal Compose, GUI setup and database-independent recovery](docs/CONFIGURATION_CENTER.md).
+The [v2.1.1 release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) full-source ZIP includes the Java application, templates, static assets, database migrations, monitoring dashboards, [CLI/MCP source](cli/README.md) and documentation. The JAR and platform binaries are separate build artifacts. Building from an extracted ZIP still requires access to the build dependencies and container images.
 
-The same build works from a Git checkout. See [Update and verify](docs/UPDATE_AND_VERIFY.md)
-for upgrade commands, local/self-signed HTTPS testing and expected results, and
-[update notes](docs/UPDATE_NOTES_2026_10_31.md) for compatibility details.
+Use a new directory for the source. Keep a live deployment's Compose file, settings and data separate. For a first installation on Linux amd64, follow [the quick start](README.md#quick-start-with-the-bundled-scanner). For an existing installation, see [Update and verify](docs/UPDATE_AND_VERIFY.md) for the upgrade procedure and local HTTPS tests.
 
 ## Configuration methods
 
@@ -19,9 +13,10 @@ Use [the minimum named-volume Compose](docker-compose.minimal.yaml) for GUI-mana
 Extract the full ZIP and build from the extracted application directory:
 
 ```bash
-unzip clamv-webui-v2.1.0-configuration-center-full-source.zip
-cd clamv-webui-v2.1.0
-docker build --pull -t clamav-web-client:2.1.0-local .
+unzip clamav-webui-v2.1.1-full-source.zip
+cd clamav-webui-v2.1.1
+sha256sum -c SOURCE_MANIFEST.sha256
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 Docker builds the JAR and runs Maven verification in the build stage. The
@@ -52,30 +47,19 @@ Use `none` for direct access, or follow the proxy opt-in below.
 
 ## Update an existing deployment
 
-Keep the existing Compose service, database settings, ports, ClamD settings,
+Back up the database, `conf/` including `configuration-center.key`, and `data/` together before upgrading. Keep the existing Compose service, database settings, ports, ClamD settings,
 LDAP/OIDC settings, secrets and mounted `conf`/`data` directories. Select the
 local image in that service:
 
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.0-local
+    image: clamav-web-client:2.1.1-local
     pull_policy: never
     # Keep the rest of your existing service configuration here.
 ```
 
-Prepare existing bind mounts for UID/GID 10001 on the Docker host. Run these
-commands in the existing deployment directory, using its actual mount paths:
-
-```bash
-mkdir -p conf data/uploads
-sudo chown -R 10001:10001 conf data
-sudo chmod -R u+rwX conf data
-```
-
-For named volumes, Docker Desktop, restricted engines or Unix socket mounts,
-see [non-root deployment and permission migration](docs/NON_ROOT_CONTAINER.md).
-Image ownership cannot change a host bind mount's permissions.
+Check that the existing bind mounts are writable by UID/GID 10001. If permissions need adjusting, follow [non-root deployment and permission migration](docs/NON_ROOT_CONTAINER.md) for your storage type. The Docker image cannot change a bind mount's host permissions.
 
 From the existing Compose deployment directory, recreate only the UI service:
 
@@ -86,65 +70,33 @@ docker compose logs -f clamav-web-client
 ```
 
 Substitute your actual service name. The newly built image must exist on that
-Docker host. Back up the database and `conf`/`data` before upgrading; do not
-extract over the live deployment's data. These changes do not require a
-Flyway baseline, database reset or account reset. Preserve any migration
-settings already needed by a v1-to-v2 upgrade.
+Docker host. Upgrading from 2.1.0 requires no additional Flyway migration, baseline or account reset. For a v1 database follow the [database migration guide](docs/PHASE2_DATABASE_PORTABILITY.md). After restarting, check login, existing jobs and a new scan. For OIDC, verify the issuer matches discovery metadata exactly and that the provider supplies a subject.
 
 ## First installation
 
-The root Compose builds the local image and starts a separate ClamAV daemon. Supply its existing-database environment values before starting. For a fresh GUI-managed H2 installation with bundled ClamD, use `examples/compose/standalone-h2.yaml` instead. Prepare the bind mounts, including `data/uploads` when native upload scanning is enabled, then use:
+The [root Compose file](docker-compose.yml) runs a separate, digest-pinned ClamAV 1.5.5 scanner on Linux amd64. The Web UI can initialize an embedded H2 database. On other platforms, choose an existing ClamD or verify a suitable scanner image first. From the extracted source directory, use the local image built above.
 
 ```bash
-docker compose up -d --no-build --pull never
-docker compose logs -f clamav-web-client
+sudo install -d -o 10001 -g 10001 -m 0700 conf data
+export CLAMAV_WEBUI_IMAGE_TAG=2.1.1-local
+docker compose -f docker-compose.yml up -d --no-build
+docker compose -f docker-compose.yml logs --tail=100 clamav-web-client
+docker compose -f docker-compose.yml exec -T clamav-web-client sh -c 'cat /app/conf/configuration-recovery-token; echo'
 ```
 
-The root Compose publishes the Web UI on host port 8081; the standalone example uses loopback port 8080. On installations waiting for first-run setup, open `/setup/` on that published port and read the
-owner credential from this container:
+Keep the tag setting for subsequent Compose operations. If the recovery file is not yet available, check the startup logs and retry the last command. Treat the recovery credential as a secret.
 
-```bash
-docker exec clamav-web-client sh -c 'cat /app/conf/configuration-recovery-token; echo'
-```
+Open [setup on the Docker host](http://127.0.0.1:8081/setup/) and unlock it with the recovery credential. For local HTTP, select **Allow sign-in and configuration over HTTP on this trusted network (saved)**. The root Compose file supplies `clamav-server` and port `3310`. Choose a database, review and apply the settings, then select **Start application**. Allow ClamAV time to download its signatures.
 
-Unlock setup. When using HTTP, select **Allow configuration over HTTP on this
-trusted network** before submitting credentials. Enter `clamav-server` and `3310`
-for the bundled scanner, choose the database, review and apply, then select
-**Start application**. Neither nginx nor a domain or certificate is required.
-Allow ClamAV time to download its signatures. The first-install administrator
-password is generated securely and saved in `/app/data/bootstrap-admin-password`;
-existing accounts are preserved.
+Read the generated administrator password for a new installation with `docker exec clamav-web-client cat /app/data/bootstrap-admin-password`. Sign in as `admin`, change the password and remove the bootstrap file after verifying access. Existing accounts are preserved.
 
 ## ClamD network and filesystem isolation
 
-Never expose unauthenticated ClamD port 3310 to untrusted networks. The bundled
-scanner publishes no host port; the Web UI connects to `clamav-server:3310`
-through Compose. Optional host diagnostics can use the supplied loopback-only
-override. Loopback binding is not authentication.
+The default scanner has no published host port and no mount of the Web UI's application data. The Web UI connects to `clamav-server:3310` over the Compose network and sends uploads with INSTREAM. Keep unauthenticated ClamD traffic on a trusted network. Updating only the Web UI leaves a separately managed scanner unchanged.
 
-ClamD receives only `./data/uploads:/app/data/uploads:ro`, plus its independent
-signature volume. Do not mount the whole application data directory into it:
-that exposes the H2 database and bootstrap administrator password. The app uses
-`CLAMAV_UPLOAD_DIR=/app/data/uploads` so native MULTISCAN and ClamdTop filenames
-continue to work at the same absolute path. Uploads must be readable by ClamD.
+For native upload filenames, use [the native path overlay](docker-compose.native-path.yml). Set `CLAMAV_BASE_IMAGE` to a verified digest, prepare `data/uploads` for UID/GID 10001, and follow [production scanning](docs/PRODUCTION_SCANNING.md) to verify shared access before enabling native mode. Only the upload directory needs to be shared read-only at `/app/data/uploads`. Sharing the whole data directory would expose the H2 database and bootstrap credentials. Remove old broad mounts and host port mappings from the original Compose file before recreating the scanner.
 
-On an existing deployment, remove the daemon's old broad data mount and host
-port mapping, then recreate it; adding another narrower mount does not remove
-the old one during Compose merging. Keep the Web UI's data mount.
-
-Create the upload directory before starting; the mount deliberately does not
-create a missing host directory with root ownership:
-
-```bash
-sudo install -d -o 10001 -g 10001 -m 0700 data/uploads
-```
-
-This creates/prepares only the directory, preserving existing contents. Retain
-your current database, mounts and configuration during an update. The root
-Compose and standalone example pin the scanner image by version and digest;
-review and update that pin when applying upstream image security updates.
-`CLAMAV_REST_URL` is blank by default and refers only to an optional, separate
-REST scanner. See [isolation, architecture and smoke-test details](docs/CLAMD_ISOLATION.md).
+For server-path scans and watched directories, see [the shared paths example](examples/compose/shared-paths.override.yaml) and [ClamD isolation](docs/CLAMD_ISOLATION.md). The optional [external REST scanner](INTEGRATION.md) uses a separate HTTP service. Its `CLAMAV_REST_URL` is empty by default.
 
 ## Reverse proxy deployment
 
@@ -177,7 +129,7 @@ It is not used by the Dockerfile and is not required to apply these changes:
 bash build-and-start.sh
 ```
 
-It builds `clamav-web-client:2.1.0-local` before stopping the existing UI, writes
+It builds `clamav-web-client:local` before stopping the existing UI, writes
 an image override beside the existing Compose files, and verifies startup. Its
 `--trusted-proxy` option requires `CLAMAV_TRUSTED_PROXY_CIDRS` and writes native
 mode with that allowlist. `--direct-access` explicitly sets `none`. An older
@@ -187,18 +139,13 @@ Compose files for later operations.
 
 ## Verification
 
-See [Configuration Center validation](docs/CONFIGURATION_CENTER_VALIDATION.md),
-[post-audit validation](POST_AUDIT_FIXES_VALIDATION_RESULTS.md) and
-[latest quarantine/transaction validation](QUARANTINE_TX_VALIDATION.md) for
-packaged results and outstanding checks. An earlier server-package JSON report
-was a generated deployment artifact and is not shipped in this source archive.
-Earlier security reports retain their original v2.0.0 test scope; do not treat
-those historical Maven/HTTP checks as evidence of a current Docker image build
-or container smoke run. Docker must be available on the validating host.
+Check the [release workflow](RELEASE.md) and the [GitHub Actions runs](https://github.com/Kosztyk/clamv-webui/actions) for the exact release commit. After deploying, verify the displayed version, database access, scanner status and a test scan. Check any external identities and integrations you use.
+
+[Configuration Center validation](docs/CONFIGURATION_CENTER_VALIDATION.md), [post-audit validation](POST_AUDIT_FIXES_VALIDATION_RESULTS.md) and [quarantine transaction tests](QUARANTINE_TX_VALIDATION.md) record earlier test runs. Each report covers only the build and environment it identifies.
 
 ## Daemon timeouts and scheduler capacity
 
-The bundled scheduler uses four threads so a slow daemon metrics poll does not serialize configuration polling, watcher checks, job gauges and queue reconciliation. TCP and Unix health snapshots have a shared five-second budget; DNS/connect work is capped at three seconds within it. INSTREAM and MULTISCAN use a separate 24-hour total scan budget, with bounded stalled writes and replies capped at 4 MiB.
+The bundled scheduler uses four threads so a slow daemon metrics poll does not serialize configuration polling, watcher checks, job gauges and queue reconciliation. TCP and Unix health snapshots have a shared five-second budget; DNS/connect work is capped at three seconds within it. INSTREAM and MULTISCAN use a separate 24-hour total scan budget, with bounded stalled writes and replies capped at 4 MiB. The Web UI requires complete NUL-terminated scan replies over TCP and Unix sockets. If scans fail, check ClamD's stream limits and whether the connection closed before a complete verdict arrived.
 
 These are startup deployment settings. Defaults work without adding environment entries; optional overrides are:
 
@@ -216,7 +163,7 @@ Recreate the application after changing them. Connect/command durations must be 
 
 Clean uploaded copies are deleted by default after completion; infected copies are quarantined or deleted. Configure the 24-hour upload retention and optional job/audit history limits under **Configuration Center → Scanning → Upload cleanup and history**. See [complete settings and upgrade steps](docs/UPLOAD_RETENTION.md).
 
-POSIX uploads now use `0700` directories and `0600` files. The bundled native scanner builds from the pinned official ClamAV base with its daemon account mapped to UID/GID 10001. Rebuild/recreate both services with `docker compose up -d --build --force-recreate clamav-server clamav-web-client`; keep the database, conf/data and keys. For a separately managed daemon, match the upload owner UID or use INSTREAM. No database schema migration is needed.
+POSIX uploads use `0700` directories and `0600` files. For native upload scanning, the optional overlay builds a scanner with UID/GID 10001 to match the Web UI. A separately managed daemon needs matching access to read private uploads. INSTREAM works without a shared mount.
 
 ## Browser session limits and account revocation (issue #22)
 

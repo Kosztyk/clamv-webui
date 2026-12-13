@@ -86,7 +86,7 @@ def remote_tag_commit(api: GitHubApi, tag: str) -> str:
 
 def validate(tag: str, checked_out: str, pom_version: str, api: GitHubApi, *, check_gate: bool = True) -> str:
     if not TAG_PATTERN.fullmatch(tag):
-        raise ReleaseError('Tag must be canonical SemVer (example: v2.1.0 or v2.1.0-beta2)')
+        raise ReleaseError('Tag must be canonical SemVer (example v2.1.1 or v2.1.1-rc.1)')
     if pom_version != tag[1:]:
         raise ReleaseError('Tag/POM mismatch: ' + tag + ' != v' + pom_version)
     if not SHA_PATTERN.fullmatch(checked_out):

@@ -1,21 +1,21 @@
 # Publish the full application source to GitHub
 
-The complete v2.1.0 archive includes `publish-clamav-webui.sh` and `SOURCE_MANIFEST.sha256`. The same publishing script is also available separately so it can be run beside the downloaded ZIP.
+Use the `clamav-webui-v2.1.1-full-source.zip` asset from [v2.1.1](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1). Verify its SHA-256 against the release's `SHA256SUMS`. The archive contains `publish-clamav-webui.sh` and a regenerated `SOURCE_MANIFEST.sha256`. The automatic GitHub source snapshots use a different top-level directory and do not substitute for this asset.
 
 ## macOS and Linux
 
-Git is required. If macOS has no working Git installation, run `xcode-select --install` once and finish the Command Line Tools installation. No Homebrew or Python installation is required by the publisher.
+Offline validation requires Bash, `unzip`, Python 3 and a SHA-256 utility. Publishing also requires Git, `curl`, a network connection and access to the target repository. On macOS, `xcode-select --install` installs the Command Line Tools if Git is missing.
 
-Save the script and the complete ZIP in Downloads, open Terminal there, and run:
+Extract the verified ZIP and copy its `publish-clamav-webui.sh` beside the ZIP. Start with the [offline and preview commands](#verify-or-preview-first) below. To publish the complete snapshot from Downloads, run the following command.
 
 ```bash
 cd "$HOME/Downloads"
 bash ./publish-clamav-webui.sh \
-  ./clamv-webui-v2.1.0-configuration-center-full-source.zip \
+  ./clamav-webui-v2.1.1-full-source.zip \
   OWNER/REPOSITORY
 ```
 
-Replace `OWNER/REPOSITORY` with the intended existing GitHub repository. If the browser renamed a duplicate download with `(1)`, pass that actual filename in quotes. The ZIP's internal application directory remains `clamv-webui-v2.1.0/`.
+Replace `OWNER/REPOSITORY` with the intended existing GitHub repository. If the browser renamed a duplicate download with `(1)`, pass that actual filename in quotes. The ZIP's internal application directory remains `clamav-webui-v2.1.1/`.
 
 The script uses an installed `gh` or downloads the official GitHub CLI 2.103.3 asset for macOS/Linux on Apple Silicon/ARM64 or x86_64. It checks the pinned asset SHA-256 before running it. Downloaded CLI files are cached under the current account's local application-data directory. Checksums were checked against the official GitHub release API. No administrator installation or Homebrew is needed.
 
@@ -28,19 +28,19 @@ The publisher reads the repository's actual default branch instead of assuming `
 This validates ZIP integrity, safe paths, complete application files and every SHA-256 entry without using GitHub or the network:
 
 ```bash
-bash ./publish-clamav-webui.sh ./clamv-webui-v2.1.0-configuration-center-full-source.zip --check
+bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.1-full-source.zip --check
 ```
 
 This prepares and displays the update in an isolated clone, with no commit or push:
 
 ```bash
-bash ./publish-clamav-webui.sh ./clamv-webui-v2.1.0-configuration-center-full-source.zip OWNER/REPOSITORY --dry-run
+bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.1-full-source.zip OWNER/REPOSITORY --dry-run
 ```
 
 To publish a new branch and open a PR directly:
 
 ```bash
-bash ./publish-clamav-webui.sh ./clamv-webui-v2.1.0-configuration-center-full-source.zip OWNER/REPOSITORY --pull-request
+bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.1-full-source.zip OWNER/REPOSITORY --pull-request
 ```
 
 ## What gets published
@@ -58,7 +58,7 @@ Pushing source does not publish a GitHub release, build/push a Docker Hub image 
 Build this source normally:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 Then follow [README: Configuration Center](../README.md#configure-the-app-with-configuration-center) or [README: docker-compose.yaml](../README.md#configure-the-app-with-docker-composeyaml). No `build-and-start.sh --trusted-proxy` step is needed.

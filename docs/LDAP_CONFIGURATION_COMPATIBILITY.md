@@ -1,11 +1,9 @@
-# LDAP configuration compatibility — v2.1.0
+# LDAP configuration compatibility — v2.1.1
 
-> **Current v2.1.0 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
+> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
 
 This update implements the configuration contract and group-search filter from
-[issue #3](https://github.com/Kosztyk/clamv-webui/issues/3). The application remains
-v2.1.0. No database migration is required; the filter is stored in the existing
-authentication settings JSON.
+[issue #3](https://github.com/Kosztyk/clamv-webui/issues/3). The filter uses the existing settings format and needs no database migration.
 
 ## Supported variables and properties
 
@@ -27,23 +25,11 @@ supported. Do not add real passwords to source files or committed examples.
 
 ## Precedence and existing installations
 
-1. Once LDAP is explicitly saved in Administration → Authentication, those saved
-   settings remain authoritative, including after restart.
-2. Existing explicit `clamav.identity.ldap.*` configuration and documented
-   `CLAMAV_IDENTITY_LDAP_*` environment variables remain supported. They take
-   precedence over the new compatibility defaults when both names configure the
-   same setting.
-3. `SECURITY_LDAP_*` / `security.ldap.*` supply startup defaults when the
-   corresponding existing setting is not explicitly configured.
-4. Otherwise the existing defaults apply.
+1. Explicit deployment values lock the corresponding fields in Configuration Center. `clamav.identity.ldap.*` and `CLAMAV_IDENTITY_LDAP_*` take precedence over equivalent `security.ldap.*` and `SECURITY_LDAP_*` aliases.
+2. Configuration Center supplies settings for unlocked fields, ahead of the legacy authentication settings file.
+3. Existing defaults apply when no value is configured.
 
-Adding a new environment variable does not override a provider already saved in
-the admin UI. Existing saved settings without `groupSearchFilter` retain their
-member-attribute lookup. A bind secret supplied through environment or the
-existing `CLAMAV_IDENTITY_LDAP_MANAGER_PASSWORD_FILE` remains usable after saving
-non-secret settings and restarting. An explicitly entered UI password is still
-encrypted and takes precedence. Do not configure both an inline bind password
-and a bind-password file.
+Saved settings without `groupSearchFilter` retain their member-attribute lookup. Set the bind password from a single source. For a deployment-managed password file, use `CLAMAV_IDENTITY_LDAP_MANAGER_PASSWORD_FILE` and remove any competing inline bind password. Check the effective field sources and test the connection before applying the changes.
 
 Existing group-to-role settings are unchanged: use the current admin UI or
 `CLAMAV_IDENTITY_LDAP_GROUPS_VIEWER`, `_OPERATOR`, and `_ADMIN`. Unmapped users

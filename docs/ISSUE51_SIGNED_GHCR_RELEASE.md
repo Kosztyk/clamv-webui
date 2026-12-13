@@ -16,8 +16,9 @@ below; GitHub Packages visibility is configured separately.
    `main`-push `gate`. It rechecks the remote tag before any registry write.
 2. The normal Maven/Java, browser, Testcontainers (PostgreSQL, MySQL,
    MariaDB), Docker/EICAR, Trivy CRITICAL, and six-platform Go checks run.
-3. The `image-publish` job (the only job with `packages: write` and
-   `id-token: write`) uses SHA-pinned QEMU/Buildx/login/build-push actions.
+3. Only `image-publish` has `packages: write`. This job and the separate CLI
+   signing job use `id-token: write` for keyless signatures. Image builds use
+   SHA-pinned QEMU/Buildx/login/build-push actions.
    It publishes an **intermediate staging tag** with two native platforms,
    `linux/amd64` and `linux/arm64`, plus BuildKit SPDX SBOM and
    `provenance: mode=max` SLSA provenance attestations. Java and scanner base
@@ -59,7 +60,7 @@ runs the Web UI against an existing reachable clamd daemon. **The example does
 not package a second clamd process in the Web UI.**
 
 ```bash
-export CLAMAV_WEBUI_RELEASE_VERSION=2.1.0
+export CLAMAV_WEBUI_RELEASE_VERSION=2.1.1
 export CLAMAV_HOST=192.0.2.73                   # example: set your actual clamd host
 # First verify the release's version, signature and SHA256SUMS before deployment.
 docker compose -f docker-compose.ghcr.yml pull
@@ -91,7 +92,7 @@ digest in the commands:
 
 ```bash
 IMAGE='ghcr.io/kosztyk/clamav-web-client@sha256:<actual_64_hex_digest>'
-TAG='v2.1.0'
+TAG='v2.1.1'
 COSIGN_IDENTITY="https://github.com/Kosztyk/clamv-webui/.github/workflows/release.yml@refs/tags/$TAG"
 cosign verify \
   --certificate-identity "$COSIGN_IDENTITY" \
@@ -103,11 +104,10 @@ cosign verify-attestation --type cyclonedx \
   "$IMAGE"
 ```
 
-For stable `v2.1.0`, the expected tags are `2.1.0`, `2.1`, `latest`.
-Historical prerelease tags retain only their prerelease-specific alias; the final `v2.1.0` release publishes `2.1.0`, `2.1`, and `latest`.
+For stable `v2.1.1`, the expected tags are `2.1.1`, `2.1`, `latest`.
+Prereleases receive only a prerelease-specific alias.
 
-The GitHub release stays a *draft* until protected-environment approval;
-**creating GHCR tags does not redeploy production**. The previous Docker Hub
+Publication of the GitHub draft is separate and requires either a manual publication or the approved [protected workflow](ISSUE49_VERIFIED_RELEASE_PIPELINE.md). GHCR tags do not redeploy production. The previous Docker Hub
 image `kosztyk/clamav-web-client:v2` is not modified by this workflow.
 
 ## Source checks and runtime requirements

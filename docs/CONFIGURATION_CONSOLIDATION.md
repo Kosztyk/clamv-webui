@@ -1,6 +1,6 @@
 # One configuration editor and live Scan Jobs
 
-This v2.1.0 source revision consolidates global application configuration in
+This v2.1.1 source revision consolidates global application configuration in
 **Administration → Configuration center**. The ordinary Docker build includes
 the changes; no build helper, homelab URL or reverse proxy is required.
 

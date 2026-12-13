@@ -6,7 +6,7 @@ result. All defaults below are part of the application source and are included
 by a normal build:
 
 ```bash
-docker build --pull -t clamav-web-client:2.0.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 No helper script or build flag is required. The archive also retains issue

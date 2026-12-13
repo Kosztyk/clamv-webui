@@ -26,7 +26,7 @@ DENIED = 'Path is not allowed or does not exist'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--jar', type=Path, default=Path('target/clamav-web-client-2.1.0.jar'))
+    parser.add_argument('--jar', type=Path, default=fixture.runtime.default_jar())
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     checks = []

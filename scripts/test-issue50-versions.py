@@ -23,10 +23,10 @@ def run() -> None:
     mismatch = checks.inspect(ROOT, tag='v' + bad_version)
     assert any('Tag/POM mismatch' in e for e in mismatch), mismatch
     assert any('Tag/POM mismatch' in e for e in checks.inspect(ROOT, tag='V'+version)), 'uppercase tags rejected'
-    print('PASS: canonical beta tag works, mismatched stable/uppercase tag fails')
+    print('PASS: canonical tag works, mismatched and uppercase tags fail')
     with tempfile.TemporaryDirectory(prefix='issue50-') as temp:
         dst=Path(temp)
-        paths=['pom.xml','docker-compose.yml','docker-compose.configuration-center.yaml','docker-compose.environment.yaml','docker-compose.minimal.yaml','README.md','cli/cmd/clamctl/main.go','cli/tools/build.go',
+        paths=['pom.xml','scripts/check-versions.py','tools/verify-configuration-center.py','docker-compose.yml','docker-compose.configuration-center.yaml','docker-compose.environment.yaml','docker-compose.minimal.yaml','README.md','cli/cmd/clamctl/main.go','cli/tools/build.go',
                'cli/internal/cli/client.go','cli/README.md','scripts/release-gate.sh','scripts/clamav-release-gate.sh',
                '.github/workflows/ci.yml','.github/workflows/release.yml',
                'src/main/resources/application.properties', 'src/main/resources/openapi/clamav-v1.yaml',
@@ -43,6 +43,11 @@ def run() -> None:
         old=pom.read_text();new_version='9.8.7' if version != '9.8.7' else '9.8.8'
         pom.write_text(old.replace('<version>'+version+'</version>','<version>'+new_version+'</version>',1))
         assert checks.pom_version(dst)==new_version
+        runtime_spec = importlib.util.spec_from_file_location('runtime', dst/'tools/verify-configuration-center.py')
+        assert runtime_spec and runtime_spec.loader
+        runtime = importlib.util.module_from_spec(runtime_spec)
+        runtime_spec.loader.exec_module(runtime)
+        assert runtime.default_jar() == dst/'target'/f'clamav-web-client-{new_version}.jar'
         assert checks.inspect(dst,tag='v'+new_version)==[], 'A POM-only bump must require no source edits'
         assert any('Tag/POM mismatch' in e for e in checks.inspect(dst,tag='v'+version))
         print('PASS: POM-only version bump validates across app, OpenAPI, CLI, Compose and README')

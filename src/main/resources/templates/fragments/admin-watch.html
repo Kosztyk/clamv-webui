@@ -1,4 +1,4 @@
-<div th:fragment="admin-watch" data-ui-build="2.3.4" data-page="watch">
+<div th:fragment="admin-watch" th:attr="data-ui-build=${appVersion}" data-page="watch">
     <h4>Admin: Watch directories</h4>
     <p class="text-muted small">
         Watcher runs inside the web app and queues scan jobs for new/changed files.

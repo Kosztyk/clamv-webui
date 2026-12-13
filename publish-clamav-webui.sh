@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Publish this complete v2.1.0 source snapshot. macOS Bash 3.2 and Linux.
+# Publish a complete versioned source snapshot. macOS Bash 3.2 and Linux.
 # Usage: bash publish-clamav-webui.sh FULL_SOURCE.zip OWNER/REPOSITORY [--dry-run|--pull-request]
 # Offline validation: bash publish-clamav-webui.sh FULL_SOURCE.zip --check
 set -euo pipefail
 umask 077
 export GIT_PAGER=cat GH_PAGER=cat PAGER=cat GH_HOST=github.com
+publish_version=2.1.1
+publish_prefix="clamav-webui-v$publish_version"
 publish_work=''
 publish_mode=push
 publish_arguments=()
@@ -62,8 +64,8 @@ unzip -Z1 "$publish_archive" > "$publish_work/members.txt" || publish_die 'Canno
 [[ -z "$(sort "$publish_work/members.txt" | uniq -d)" ]] || publish_die 'Duplicate ZIP members are not permitted.'
 publish_files=0
 while IFS= read -r publish_member; do
-    [[ "$publish_member" == clamav-webui-v2.1.0/* ]] || publish_die 'Use the complete prepared v2.1.0 source ZIP, not a patch or GitHub automatic ZIP.'
-    publish_relative="${publish_member#clamav-webui-v2.1.0/}"
+    [[ "$publish_member" == "$publish_prefix/"* ]] || publish_die "Use the complete prepared v$publish_version source ZIP, not a patch or GitHub automatic ZIP."
+    publish_relative="${publish_member#"$publish_prefix"/}"
     [[ -n "$publish_relative" ]] || continue
     [[ "$publish_relative" =~ ^[A-Za-z0-9_./@+-]+$ ]] || publish_die 'Unsafe or unsupported archive pathname.'
     case "${publish_relative##*/}" in
@@ -82,7 +84,7 @@ done < "$publish_work/members.txt"
 unzip -tq "$publish_archive" > "$publish_work/zip-check.log" || publish_die 'ZIP integrity check failed; download the full archive again.'
 mkdir -p "$publish_work/extracted"
 unzip -q "$publish_archive" -d "$publish_work/extracted"
-publish_source="$publish_work/extracted/clamav-webui-v2.1.0"
+publish_source="$publish_work/extracted/$publish_prefix"
 for publish_required in pom.xml Dockerfile README.md SOURCE_MANIFEST.sha256 .gitignore conf/clamav-web-client.properties.example docker-compose.minimal.yaml docker-compose.environment.yaml docs/CONFIGURATION_FIELD_AUDIT.md src/main/resources/application.properties; do
     [[ -f "$publish_source/$publish_required" ]] || publish_die "Incomplete source: missing $publish_required"
 done
@@ -103,11 +105,19 @@ if [[ "$publish_hash_tool" == shasum ]]; then
 else
     (cd "$publish_source" && sha256sum -c SOURCE_MANIFEST.sha256) > "$publish_work/manifest-check.log" 2>&1 || publish_die 'Source SHA-256 validation failed.'
 fi
+command -v python3 >/dev/null 2>&1 || publish_die 'Install Python 3 for source validation.'
+python3 - "$publish_source/pom.xml" "$publish_version" <<'PUBLISH_VERSION'
+import sys
+import xml.etree.ElementTree as ET
+
+project = ET.parse(sys.argv[1]).getroot()
+if project.findtext('{*}version') != sys.argv[2]:
+    raise SystemExit('Archive POM version does not match the requested release.')
+PUBLISH_VERSION
 # Issue #56: fail closed before authentication/branch creation when the source
 # package includes a network-privacy audit. Historical synthetic test archives
 # without this script retain legacy publisher compatibility.
 if [[ -f "$publish_source/tools/audit-source-package.py" ]]; then
-    command -v python3 >/dev/null 2>&1 || publish_die 'Install Python 3 for the source privacy audit.'
     python3 "$publish_source/tools/audit-source-package.py" "$publish_source" > "$publish_work/source-audit.log" 2>&1 || publish_die 'Source privacy/security audit failed. Run tools/audit-source-package.py to inspect affected filenames before publishing.'
 fi
 publish_info "Validated $publish_files full-source files. Archive SHA-256: $(publish_hash "$publish_archive")"
@@ -215,7 +225,7 @@ read -r publish_login publish_user_id <<< "$publish_identity"
 [[ "$publish_login" =~ ^[A-Za-z0-9-]+$ && "$publish_user_id" =~ ^[0-9]+$ ]] || publish_die 'Cannot determine the authenticated GitHub identity.'
 git config --local user.name "$publish_login"
 git config --local user.email "${publish_user_id}+${publish_login}@users.noreply.github.com"
-publish_title='ClamAV Web UI v2.1.0 — audited reliability and CI hardening'
+publish_title="ClamAV Web UI v$publish_version — scanner and dependency updates"
 git -c commit.gpgsign=false commit -m "$publish_title"
 publish_commit=$(git rev-parse HEAD)
 if [[ "$publish_mode" == push ]]; then
@@ -230,14 +240,14 @@ if [[ "$publish_mode" == push ]]; then
     if [[ "$publish_remote" == "$publish_commit" ]]; then publish_info 'SUCCESS: the complete update is already on the default branch.'; exit 0; fi
     publish_info 'Default-branch push was rejected. Publishing an update branch and opening a pull request...'
 fi
-publish_branch="update/configuration-center-2.1.0-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+publish_branch="update/clamav-webui-$publish_version-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 if ! git push origin "HEAD:refs/heads/$publish_branch"; then
     publish_die 'GitHub rejected the update branch. Check repository Contents and Workflows write permissions; the isolated checkout is retained.'
 fi
-cat > "$publish_work/pr-body.md" <<'PUBLISH_PR_BODY'
-Complete ClamAV Web UI v2.1.0 source including cumulative security, CI, database, CLI, OpenAPI, GHCR and release fixes. Post-audit updates bound the scan worker queue with durable database retry, prevent Java coverage regressions, and dynamically resolve the published predecessor for actual H2 and PostgreSQL upgrade tests.
+cat > "$publish_work/pr-body.md" <<PUBLISH_PR_BODY
+ClamAV Web UI v$publish_version updates Spring Boot to 4.2.0, the PostgreSQL driver to 42.7.15 and the Java ClamAV client to 2.3.0. Incomplete ClamD replies now fail the scan.
 
-Please review docs/QUEUE_COVERAGE_UPGRADE_HARDENING.md. Maven, Docker, live registry and upgrade acceptance tests must succeed before merge or release. The package excludes private infrastructure addresses and credentials.
+Please review docs/releases/v$publish_version.md and docs/QUEUE_COVERAGE_UPGRADE_HARDENING.md. Maven, Docker, live registry and upgrade acceptance tests must succeed before merge or release. The package excludes private infrastructure addresses and credentials.
 
 PUBLISH_PR_BODY
 "$publish_gh" pr create --repo "$publish_repo" --base "$publish_base" --head "$publish_branch" \

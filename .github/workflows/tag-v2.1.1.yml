@@ -1,0 +1,59 @@
+name: Tag and verify ClamAV Web UI 2.1.1
+on:
+  push:
+    branches: [automation/github-release-2.1.1]
+    paths: [.github/workflows/tag-v2.1.1.yml]
+permissions:
+  contents: read
+jobs:
+  tag:
+    if: github.repository == 'Kosztyk/clamv-webui'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: write
+    env:
+      TARGET_SHA: 'a26b8de089616f79edbc3041820fb696c4debd81'
+      MAIN_CI: '49166293210'
+      RELEASE_TAG: v2.1.1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'a26b8de089616f79edbc3041820fb696c4debd81'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require this exact release on main with all 26 jobs successful
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TARGET_SHA"
+          python3 scripts/check-versions.py --tag "$RELEASE_TAG"
+          sha256sum --quiet -c SOURCE_MANIFEST.sha256
+          url="repos/$GITHUB_REPOSITORY/actions"
+          latest="$(gh api "$url/workflows/ci.yml/runs?head_sha=$TARGET_SHA&branch=main&event=push" --jq '.workflow_runs[0].id')"
+          test "$latest" = "$MAIN_CI"
+          gh api "$url/runs/$MAIN_CI" | jq -e --arg sha "$TARGET_SHA" '
+            .event=="push" and .head_branch=="main" and .head_sha==$sha and
+            .path==".github/workflows/ci.yml" and .status=="completed" and .conclusion=="success"'
+          gh api "$url/runs/$MAIN_CI/jobs?per_page=100&filter=latest" | jq -e '
+            (.jobs|length)==26 and ([.jobs[].name]|unique|length)==26 and
+            any(.jobs[]; .name=="gate") and all(.jobs[]; .conclusion=="success")'
+      - name: Create the annotated tag once and dispatch verification at the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          if ! git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            obj="$(gh api -X POST "$api/git/tags" -f tag="$RELEASE_TAG" -f message="ClamAV Web UI $RELEASE_TAG" -f object="$TARGET_SHA" -f type=commit --jq .sha)"
+            gh api -X POST "$api/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$obj" --jq .ref
+          else
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$TARGET_SHA"
+          fi
+          GITHUB_TOKEN="$GH_TOKEN" python3 scripts/release-verify-tag.py --tag "$RELEASE_TAG"
+          runs="$(gh api "$api/actions/workflows/release.yml/runs?head_sha=$TARGET_SHA" --jq '.total_count')"
+          test "$runs" = 0
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG" -f tag="$RELEASE_TAG"

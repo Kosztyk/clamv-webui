@@ -4,7 +4,7 @@ What changes, why, and which issue does this address? (Example: `Fixes #123`.)
 
 ## Release / compatibility impact
 
-- Version change (if a release is intended): **edit `pom.xml` only**.
+- Version change (if a release is intended): set the build version in `pom.xml` and update user-facing examples and archive checks.
 - New/changed environment variables, Configuration Center settings or defaults:
 - Database schema/Flyway migration and supported upgrade paths:
 - `/api/v1` contract and `clamctl` compatibility:

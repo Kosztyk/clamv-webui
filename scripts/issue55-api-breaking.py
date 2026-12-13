@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Enforce previous RELEASE and PR-base OpenAPI compatibility with pinned oasdiff.
 
-The historical V2.0.0 Git tag predates the beta train and contains the actual
-released /api/v1 contract. We also compare against the merge/push base to catch
+The default baseline for local runs is the previous stable release. CI supplies
+the resolved release commit. We also compare against the merge/push base to catch
 newly introduced changes. Missing tags, refs, tools or scanner errors fail closed.
 """
 from __future__ import annotations
@@ -74,7 +74,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo',type=Path,default=ROOT)
     parser.add_argument('--spec',type=Path,default=ROOT/SPEC)
-    parser.add_argument('--previous-tag',default='V2.0.0')
+    parser.add_argument('--previous-tag',default='v2.1.0')
     parser.add_argument('--oasdiff',default='oasdiff')
     parser.add_argument('--reports',type=Path,default=ROOT/'artifacts/api-contract')
     parser.add_argument('--base',help='Override PR base for deterministic offline tests')
