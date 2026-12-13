@@ -1,6 +1,8 @@
 # 31 October 2026 — Configuration Center, runtime, proxy and webhook update
 
-The current full-source release is **2.1.0**; see [release notes](RELEASE_NOTES_V2_1_0.md). This source update includes issues
+For the current patch, see [v2.1.1 release notes](releases/v2.1.1.md).
+
+These earlier [v2.1.0 notes](RELEASE_NOTES_V2_1_0.md) cover issues
 [#10](https://github.com/Kosztyk/clamv-webui/issues/10),
 [#11](https://github.com/Kosztyk/clamv-webui/issues/11) and
 [#12](https://github.com/Kosztyk/clamv-webui/issues/12), retaining the previous
@@ -67,5 +69,5 @@ those reports as coverage of every deployment.
 Earlier v2.0.0 validation reported 307 Maven tests (302 passed, 5 skipped), 14
 executable-JAR checks and a runtime dependency advisory query. The 82 focused
 webhook tests also passed on the operator's Docker test host. Historical reports
-describe their original test run; current v2.1.0 checks are recorded in
+describe their original test run; the v2.1.0 checks are recorded in
 [Configuration Center validation](CONFIGURATION_CENTER_VALIDATION.md).

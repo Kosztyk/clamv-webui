@@ -7,13 +7,13 @@ This change extends the **single required GitHub Actions `gate`** from issue #48
 | Where | Enforcement | Generated evidence |
 |---|---|---|
 | `java-tests` (Temurin 21 and 25) | `mvn clean verify`, tests, JaCoCo `check` | Surefire, Failsafe, `target/site/jacoco/`, `target/jacoco.exec` |
-| `java-quality` (Temurin 21) | Maven Enforcer convergence, SpotBugs with FindSecBugs, PMD, Spotless `check` | `target/spotbugs.xml`, `target/pmd.xml` |
+| `java-quality` (Temurin 21) | Maven Enforcer convergence, SpotBugs with FindSecBugs, PMD, Spotless `check` | `target/spotbugsXml.xml`, `target/pmd.xml` |
 | Release `release-tests` | Maven full gate then CI quality profile, Spotless | release test and static-analysis artifacts |
 | `gate` | Reject failed, cancelled or unexpectedly skipped `java-quality` and `java-tests` | always-reporting required status |
 
 The Maven Enforcer plugin runs basic requirements in **ordinary** `mvn verify`: Maven 3.9+, Java 21+, no duplicate dependency declarations, and no SNAPSHOT dependency in non-SNAPSHOT releases. The `ci-quality` Maven profile adds dependency convergence; a nonconverging dependency tree fails CI.
 
-Java 17 is **not** a compatible build target in this branch: `pom.xml` sets `java.version` to 21 and production uses Java 21 APIs. A 17/21 test matrix would fail by design. The CI matrix instead validates the production JDK **21** and forward-compatibility JDK **25**; the Docker runtime remains JDK 21. JaCoCo 0.8.16 supports both.
+Java 17 is **not** a compatible build target in this branch: `pom.xml` sets `java.version` to 21 and production uses Java 21 APIs. A 17/21 test matrix would fail by design. The CI matrix instead validates the production JDK **21** and forward-compatibility JDK **25**; the Docker runtime remains JDK 21. JaCoCo 0.8.16 supports both. The Docker builder uses Maven 3.10.0 and JDK 26 to compile for Java 21. CI separates the Maven cache for clean verification from package-only jobs to ensure the clean plugin is available.
 
 ## JaCoCo coverage policy
 
@@ -23,7 +23,7 @@ The DB migration jobs set `-Djacoco.skip=true` for their Failsafe integration-te
 
 ## Existing static-analysis debt and formatting
 
-The cumulative revision applies Google Java Format to all Java source and test files. Spotless checks subsequent changes against the exact PR or push base and the release job checks the tagged commit against its first parent. Run `mvn -B -Pci-quality -Dspotless.ratchet.ref=origin/main spotless:apply` from a Git checkout to format your changes.
+The cumulative revision applies Google Java Format to all Java source and test files. Spotless 3.12.0 checks subsequent changes against the exact PR or push base and the release job checks the tagged commit against its first parent. Run `mvn -B -Pci-quality -Dspotless.ratchet.ref=origin/main spotless:apply` from a Git checkout to format your changes.
 
 The Maven `ci-quality` profile generates SpotBugs 4.10.5.0 with FindSecBugs 1.14.0 and PMD 3.28.0 reports. The `java-quality` job also analyzes the exact PR or push base with the same rules. `scripts/issue53-compare-quality.py` rejects findings above the existing counts in the base or the reviewed `config/java-quality-baseline.json`. The comparison keys use rules, classes and members for SpotBugs and rules and file paths for PMD, ignoring changes in line numbers. Missing or incomplete reports and scanner failures block CI. FindSecBugs disables `OverlyPermissiveFilePermissionDetector` because the detector crashes in the analyzer. Integration tests exercise the file permissions.
 
@@ -47,9 +47,9 @@ python3 scripts/test-issue53-java-quality.py
 To compare the new SpotBugs/PMD findings against a historical commit, `java-quality` does the following automatically:
 
 1. Determines the immutable PR base or previous main commit SHA, then creates a detached temporary Git worktree.
-2. Injects the **candidate** `ci-quality` Maven profile into the baseline POM to keep scanner versions and rules identical, without changing the historical commit.
+2. Injects the **candidate** `ci-quality` Maven profile and aligns the JaCoCo version in the baseline POM to keep scanner versions and rules identical, without changing the historical commit.
 3. Builds each revision with `-Pci-quality verify` and tests enabled. Maven Enforcer runs on the candidate, and the baseline build uses `-Denforcer.skip=true` to allow historical dependencies. JaCoCo continues to enforce the Maven floor in both builds.
-4. Requires valid `spotbugs.xml` and `pmd.xml` reports from both revisions; rejects any new findings. Uploads candidate reports even on failure.
+4. Requires valid `spotbugsXml.xml` and `pmd.xml` reports from both revisions; rejects any new findings. Uploads candidate reports even on failure.
 
 ## CI acceptance checks and limitations
 

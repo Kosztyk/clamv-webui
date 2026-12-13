@@ -15,7 +15,7 @@ spec.loader.exec_module(runtime)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--jar', type=Path, default=Path('target/clamav-web-client-2.1.0.jar'))
+    parser.add_argument('--jar', type=Path, default=runtime.runtime.default_jar())
     parser.add_argument('--chromium', default=os.environ.get('CHROMIUM_PATH'))
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()

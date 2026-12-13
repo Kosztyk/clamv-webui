@@ -1,6 +1,6 @@
 <div th:fragment="footer" class="footer-inline">
   <div class="small muted">
-    UI build: <strong>2.3.9-kosz.2-rest-api-integration</strong>
+    UI build <strong th:text="${appVersion}">development</strong>
     <span class="muted">•</span>
     Page: <span th:text="${currentUri}">action</span>
   </div>

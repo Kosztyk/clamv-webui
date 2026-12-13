@@ -33,7 +33,7 @@ FILTERED_FILES = (
 def pom_version(root: Path) -> str:
     version = ET.parse(root / 'pom.xml').getroot().findtext(NS + 'version')
     if not version or not VERSION_RE.fullmatch(version):
-        raise ValueError(f'pom.xml: invalid project SemVer {version!r} (example 2.1.0 or 2.1.0-beta2)')
+        raise ValueError(f'pom.xml: invalid project SemVer {version!r} (example 2.1.1 or 2.1.1-rc.1)')
     return version
 
 
@@ -121,7 +121,7 @@ def inspect(root: Path, *, tag: str | None = None, built: bool = False) -> list[
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root', type=Path, default=ROOT)
-    p.add_argument('--tag', help='Release tag to require, e.g. v2.1.0-beta2; auto-detected on tag-triggered CI')
+    p.add_argument('--tag', help='Release tag to require, e.g. v2.1.1; auto-detected on tag-triggered CI')
     p.add_argument('--print-version', action='store_true', help='Print canonical POM version for build scripts')
     p.add_argument('--verify-built', action='store_true', help='Also check Maven-filtered target/classes resources')
     args = p.parse_args()

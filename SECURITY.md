@@ -4,15 +4,15 @@
 
 | Release line | Security support |
 | --- | --- |
-| `2.1.0` | Current stable release; security fixes evaluated against the maintained `2.1.x` line |
-| `2.0.x` | Legacy release; backports are not guaranteed; migrate to 2.1.x |
+| `2.1.1` | Current stable release on the maintained `2.1.x` line |
+| `2.0.x` | Legacy release with no guaranteed backports. Upgrade to 2.1.x. |
 | `1.x` | No active security maintenance |
 
-The current stable release is **ClamAV Web UI v2.1.0**. Release status, signed
-artifacts and checksums are published under
+The current stable release is **ClamAV Web UI v2.1.1**. Review the [upgrade notes](docs/RELEASE_NOTES_V2_1_1.md) and check the available
+artifacts and checksums under
 [GitHub Releases](https://github.com/Kosztyk/clamv-webui/releases). Historical
 beta and release-candidate documents remain in the repository as validation
-records; they do not change the active release version.
+records. They do not change the active release version.
 
 A source archive or a draft release is **not** a security-patched production
 image by itself. Verify the published tag, release assets, image digest,

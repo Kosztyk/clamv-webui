@@ -1,12 +1,12 @@
 # clamctl — ClamAV Web UI CLI (version inherited from root `pom.xml`)
 
-`clamctl` talks to the Web UI's `/api/v1` API. Each platform uses one executable;
+`clamctl` 2.1.1 talks to the Web UI's `/api/v1` API. Each platform uses one executable;
 Python, Java, Go, Docker and ClamAV are not required on the CLI machine. The Web UI
 server and its ClamD backend remain separate services.
 
 ## Ready-built executables
 
-Build outputs and GitHub release assets provide the following six executables. The **full-source archive does not contain generated binaries**; run `python3 scripts/issue54-cli-repro.py --out cli/dist` in a Git checkout with Go 1.25+ or download them from the verified GitHub release:
+Build outputs and GitHub release assets provide the following six executables. The **full-source archive does not contain generated binaries**; run `python3 scripts/issue54-cli-repro.py --out cli/dist` in a Git checkout with Go 1.25+ or download them from the [v2.1.1 GitHub release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1). The table shows paths produced by the source build.
 
 | Platform | Executable |
 |---|---|
@@ -24,7 +24,7 @@ The binaries use `CGO_ENABLED=0`; Linux executables are statically linked. macOS
 and Windows use their normal operating-system APIs. Apple/Windows code signing
 and notarization are not supplied.
 
-Verify the checksums from `cli/dist`:
+For a local build, run the checksum check from `cli/dist` using the command for your platform.
 
 ```bash
 sha256sum -c SHA256SUMS         # Linux
@@ -42,24 +42,23 @@ version and checksum.
 
 For **official signed releases**, also download `clamctl-SHA256SUMS` and
 `clamctl-SHA256SUMS.sigstore.json` into the same directory as the six *flattened*
-release binaries (`clamctl-linux-amd64`, etc.). Before trusting a binary, verify
-both the SHA-256 digest and the GitHub Actions signing identity:
+release binaries (`clamctl-linux-amd64`, etc.). Use the following commands from the source root, setting `release_dir` to the directory containing the eight downloads. Verify the GitHub Actions signing identity before checking the binary digests.
 
 ```bash
-# Example: release v2.1.0-beta2. Use the actual tag from the GitHub release.
+release_dir=/path/to/downloads
 export GITHUB_REPOSITORY=Kosztyk/clamv-webui
 bash scripts/issue54-verify-cli-signature.sh \
-  clamctl-SHA256SUMS clamctl-SHA256SUMS.sigstore.json v2.1.0-beta2
-sha256sum -c clamctl-SHA256SUMS
+  "$release_dir/clamctl-SHA256SUMS" \
+  "$release_dir/clamctl-SHA256SUMS.sigstore.json" v2.1.1
+(cd "$release_dir" && sha256sum -c clamctl-SHA256SUMS)
 ```
 
-`cosign` must be installed for the signature verification. The expected keyless
-certificate identity is exactly
-`https://github.com/Kosztyk/clamv-webui/.github/workflows/release.yml@refs/tags/v2.1.0-beta2`
-for that tag; `--certificate-oidc-issuer` must equal
+On macOS, use `shasum -a 256 -c clamctl-SHA256SUMS` for the final checksum step. Signature verification requires `cosign`. The expected keyless
+certificate identity is
+`https://github.com/Kosztyk/clamv-webui/.github/workflows/release.yml@refs/tags/v2.1.1`
+for that tag. The `--certificate-oidc-issuer` must equal
 `https://token.actions.githubusercontent.com`. The identity changes with the
-release tag. **Checksums alone provide integrity, not authenticity**; the
-Sigstore verification prevents accepting a replacement checksum file.
+release tag. The Sigstore signature authenticates the manifest. The checksums then verify that each binary matches it.
 
 The signed `clamctl-SHA256SUMS` covers only the six CLI binaries; the existing
 release-wide `SHA256SUMS` also covers the application JAR, source archive, SBOMs,
@@ -209,8 +208,8 @@ server's documented trusted-forwarded-header configuration.
 ## Build, test and release
 
 Go 1.25+ is required only when building from source. The source build now
-selects Go 1.26.12 through the toolchain directive in `go.mod`. MCP support uses the pinned official Go
-MCP SDK and its dependencies in `go.mod`/`go.sum`; the executable still needs no
+selects Go 1.26.12 through the toolchain directive in `go.mod`. MCP support uses the official Go
+MCP SDK 1.9.1 and its dependencies in `go.mod`/`go.sum`; the executable still needs no
 additional runtime. See `THIRD_PARTY_NOTICES.md` for dependency licenses.
 
 ```bash
@@ -223,7 +222,7 @@ go run ./tools/build.go
 The builder compiles all six targets with `CGO_ENABLED=0`, stripped symbols and
 trimmed source paths, then writes checksums and a manifest. A single target can
 be selected with `-targets linux/amd64`. Source builds do not require the server
-JAR. The `go-cli` matrix in `.github/workflows/ci.yml` runs native Linux/macOS/Windows tests; its Linux leg cross-compiles all six binaries. The additional real Spring/native CLI integration test is available as a separate local check below.
+JAR. In [CI](../.github/workflows/ci.yml), `cli-test` runs native tests on Linux, macOS and Windows. The `cli-build` job checks reproducible builds for all six targets. The `cli-integration` job tests the native CLI against the Spring application.
 
 The optional full pipeline test requires the built server JAR, Go and the native
 Linux CLI, then runs from the source root:
@@ -234,7 +233,7 @@ python3 scripts/test-clamctl-integration.py
 
 It starts an isolated Spring application, temporary H2/settings/files, local TLS
 proxy and a synthetic ClamD wire fixture. It does not connect to a production
-server. See `docs/CLI_VALIDATION.md` in the source root for recorded results and
+server. See [CLI validation](../docs/CLI_VALIDATION.md) for recorded results and
 remaining platform checks.
 
 The CLI follows the parent project's declared LGPL 2.1 license (`LICENSE`).
@@ -249,5 +248,6 @@ It exposes `clamav_scan_file`, `clamav_scan_path`, `clamav_get_job`,
 `clamav://jobs/recent`, `clamav://audit/recent` resources. Credentials and TLS
 settings are shared with normal CLI commands. Local uploads require explicit
 roots. `--transport http` offers a loopback Streamable HTTP endpoint with a
-separate Bearer token. See `docs/MCP.md` in the source root for the complete
-setup, permissions, remote proxy guidance and client examples.
+separate Bearer token. When specifying an endpoint, pass its integer ID from
+`clamctl endpoints list`. MCP rejects fractional IDs. See [MCP setup](../docs/MCP.md)
+for permissions, remote proxy guidance and client examples.

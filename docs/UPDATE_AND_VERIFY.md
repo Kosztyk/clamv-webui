@@ -1,8 +1,14 @@
-# Update an existing deployment and verify issues #10, #11 and #12
+# Update to ClamAV Web UI 2.1.1 and verify the deployment
 
-The fixes are in the application source, packaged configuration and Dockerfile.
-A standard build applies all three; no helper script or proxy build flag is
-needed. New environment fields are optional tuning, not activation switches.
+The [2.1.1 patch](releases/v2.1.1.md) adds no Flyway migration over 2.1.0.
+Keep the existing database, mount paths, encryption keys and API token settings.
+Retain local administrator access while you verify [OIDC issuer and subject
+checks](OIDC_CONFIGURATION_COMPATIBILITY.md). Back up the database and persistent
+volumes together and record your previous image digest before switching versions.
+
+The instructions below replace only the Web UI. The supplied root Compose file
+also pins ClamAV 1.5.5. Review your own scanner image and any `CLAMAV_BASE_IMAGE`
+override separately. Recreating only the Web UI leaves the running scanner intact.
 
 ## 1. Build and deploy
 
@@ -10,9 +16,9 @@ Use a clean source directory separate from your live deployment's `conf`,
 `data` and Compose configuration. From a Git checkout:
 
 ```bash
-git clone https://github.com/Kosztyk/clamv-webui.git clamv-webui-source
+git clone --branch v2.1.1 --single-branch https://github.com/Kosztyk/clamv-webui.git clamv-webui-source
 cd clamv-webui-source
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 If you already have the latest complete source archive, extract it and run the
@@ -20,13 +26,13 @@ same Docker build from the directory containing `Dockerfile`, `pom.xml` and
 `src/`. An image built on another machine must be transferred to the Docker
 host or published to your chosen registry before deployment.
 
-Back up the database and the existing `conf`/`data` mounts. In your **existing
+In your **existing
 deployment's Compose file**, select the tested local image for the Web UI:
 
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.0-local
+    image: clamav-web-client:2.1.1-local
     pull_policy: never
     # Preserve the rest of your existing configuration.
 ```
@@ -37,10 +43,11 @@ succeeds, run these from the live deployment directory, substituting the actual
 host paths mounted at `/app/conf` and `/app/data`:
 
 ```bash
-docker compose stop clamav-web-client
-sudo chown -hR 10001:10001 ./conf ./data
-sudo chmod -R u+rwX ./conf ./data
 docker compose config --quiet
+docker compose stop clamav-web-client
+# Only if the bind mounts still require the non-root permission migration
+# sudo chown -hR 10001:10001 ./conf ./data
+# sudo chmod -R u+rwX ./conf ./data
 docker compose up -d --no-deps --no-build --force-recreate clamav-web-client
 docker compose logs --tail=100 clamav-web-client
 ```
@@ -49,6 +56,8 @@ Do not apply these ownership commands to database server storage or unrelated
 scan roots. For new installations, create the two directories before assigning
 ownership. For named volumes/PVCs, follow your storage system's migration
 procedure and [non-root deployment guide](NON_ROOT_CONTAINER.md).
+
+After startup, verify local sign-in, historical jobs, each configured provider and a small clean upload against your scanner. A malformed or incomplete scanner reply must never produce a clean verdict.
 
 Wait for `Started ClamAVWebClientApplication` before testing through Nginx.
 Startup duration depends on the machine and database. A `502` while the backend

@@ -28,9 +28,9 @@ its required checks. Nothing in a GitHub release deploys to a production server.
 
 ## 1. Prepare and review the release candidate
 
-1. Choose the version. The **only manually edited version is the root
-   `pom.xml` `<version>`**; do not change resource placeholders, OpenAPI,
-   Compose, or CLI version separately. The final 2.1 release is `2.1.0` and uses the exact tag **`v2.1.0`**.
+1. Choose the version. Set the canonical application version in the root
+   `pom.xml` `<version>`. Keep build-time placeholders intact. Update the display
+   text, documentation, examples, ZIP validation and test fixtures together. The current patch release is `2.1.1` and uses the exact tag **`v2.1.1`**.
    Prerelease forms such as the historical `v2.1.0-beta2` remain historical;
    uppercase legacy tags are not the format for new releases.
 2. Open a PR against `main`; complete the `.github/pull_request_template.md`
@@ -71,8 +71,8 @@ git switch main
 git pull --ff-only origin main
 python3 scripts/check-versions.py
 # Replace this example with the exact pom.xml version. Do NOT reuse a tag.
-git tag -a v2.1.0 -m 'ClamAV Web UI v2.1.0'
-git push origin v2.1.0
+git tag -a v2.1.1 -m 'ClamAV Web UI v2.1.1'
+git push origin v2.1.1
 ```
 
 A tag pushed to another branch, an unapproved commit, or a version different
@@ -88,8 +88,25 @@ For a no-publication diagnostic of an **existing tag**, the release workflow
 has `workflow_dispatch`; manual runs **cannot** write the image/release:
 
 ```bash
-gh workflow run release.yml --ref main -f tag=v2.1.0
+gh workflow run release.yml --ref v2.1.1 -f tag=v2.1.1
 ```
+
+Use the tag as the workflow ref as well as the input. The CLI signature verifier checks
+the exact workflow identity under `refs/tags/v2.1.1`. A manual run builds and checks
+the release artifacts. The image promotion, draft and publication jobs only run on a tag push.
+
+### GitHub downloads without a registry update
+
+For a GitHub-only release, check the exact main commit and the tagged validation
+run before drafting. Require successful tests, scans, database upgrades, CLI
+integration and signature verification. Collect the JAR, six CLI binaries and
+signed CLI checksums from that run. Use `scripts/release-assets.py` with
+`--cli-sign-dir` and `--require-cli-signature` at the tag to build the full-source ZIP
+and `SHA256SUMS`. Recheck the tag, download the draft assets and verify the
+checksums and signature before approving publication. Apply the repository's
+release environment protections. The release notes must state which downloads
+are included. Only a separate verified registry publication can establish an
+image digest, image signature, SBOM or VEX for that registry.
 
 ## 3. Observe the automated, full release pipeline
 
@@ -131,17 +148,17 @@ an updated source PR, then use a **new tag/version**.
 ## 4. Post-release verification and communication
 
 ```bash
-gh release view v2.1.0 --repo Kosztyk/clamv-webui
+gh release view v2.1.1 --repo Kosztyk/clamv-webui
 # Download, then run: (the release publishes SHA256SUMS and signed CLI checksums)
 sha256sum -c SHA256SUMS
 # For the image, obtain the exact published digest from the release evidence:
-docker pull ghcr.io/kosztyk/clamav-web-client:2.1.0
+docker pull ghcr.io/kosztyk/clamav-web-client:2.1.1
 # Verify signatures against the exact trusted GitHub Actions identity/issuer,
 # not just that *some* signature exists (see docs/ISSUE51_SIGNED_GHCR_RELEASE.md).
 ```
 
-Verify release assets, image pullability, GHCR package visibility, and API/
-smoke tests. Confirm `CVE-2026-107891.vex.json` is present in the release assets
+Verify release assets and run API smoke tests. For a registry release, verify
+image pullability and GHCR package visibility. Confirm `CVE-2026-107891.vex.json` is present in the release assets
 and that Docker Scout reports VEX statements from the registry for the published image;
 the VEX product must still name the exact immutable digest. Announce changes from `CHANGELOG.md` and generated GitHub
 notes. Document upgrade migrations and backup/restore paths. A published release
@@ -150,10 +167,10 @@ If the same release is published separately to Docker Hub, authenticate to that
 registry and run:
 
 ```bash
-bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:2.1.0 2.1.0
+bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:2.1.1 2.1.1
 
 # Scout trusts only Docker-authored VEX by default; explicitly trust this publisher:
-docker scout cves --org kosztyk --vex-author 'https://github.com/Kosztyk/clamv-webui' --only-vex-affected registry://docker.io/kosztyk/clamav-web-client:v2.1.0
+docker scout cves --org kosztyk --vex-author 'https://github.com/Kosztyk/clamv-webui' --only-vex-affected registry://docker.io/kosztyk/clamav-web-client:v2.1.1
 ```
 
 This lets Docker Scout apply the same digest-scoped assessment there. A production rollout is

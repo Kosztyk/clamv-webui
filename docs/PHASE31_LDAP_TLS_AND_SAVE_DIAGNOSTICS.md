@@ -1,6 +1,6 @@
 # LDAP TLS trust and configuration diagnostics
 
-This historical Phase 3.1 topic now follows the v2.1.0 Configuration Center workflow. LDAP configuration is edited only under **Configuration Center → Identity & API → LDAP / Active Directory**. Provider changes require restart. Keep a working local administrator for recovery.
+This historical Phase 3.1 topic now follows the v2.1.1 Configuration Center workflow. LDAP configuration is edited only under **Configuration Center → Identity & API → LDAP / Active Directory**. Provider changes require restart. Keep a working local administrator for recovery.
 
 ## Trust a private directory CA
 

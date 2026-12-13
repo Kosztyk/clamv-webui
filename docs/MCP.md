@@ -6,7 +6,7 @@ The Web UI defaults to `none` for direct access. Use the public HTTPS URL in
 the MCP/`clamctl` configuration. See [proxy TLS setup](REVERSE_PROXY_TLS.md)
 for the settings and `403 tls_required` troubleshooting.
 
-The official MCP server is included in `clamctl` v2.1.0. It bridges the Web UI's
+The official MCP server is included in `clamctl` v2.1.1. It bridges the Web UI's
 `/api/v1` REST API using the official Go MCP SDK, pinned to v1.9.1. No Python,
 Node.js, Go installation or additional runtime is needed to run the distributed
 binary. Deploy the updated Web UI server to obtain the new job diagnostics and
@@ -68,7 +68,9 @@ secrets in a project configuration file.
 | `clamav_check_health` | none | `health` and `metrics`: connectivity, database version/time/freshness, threads, queue and memory pools | `health:read` |
 | `clamav_list_endpoints` | none | `endpoints` array with ID, name and enabled state | `endpoints:read` |
 
-Example tool arguments:
+Supply `endpoint_id` as a positive JSON integer or omit it to use the default. Tests against the MCP Go SDK 1.9.1 check that large integral IDs reach the REST API unchanged and that fractional values such as `3.5` are rejected.
+
+### Example tool arguments
 
 ```json
 {"file_path":"/srv/artifacts/package.tgz","endpoint_id":1}
@@ -153,7 +155,7 @@ Codes are `POLICY_REJECTED`, `NO_ELIGIBLE_FILES`, `CONFIGURATION_UNAVAILABLE`,
 ID to investigate private diagnostic details in server logs. The bridge does not
 make historical quarantine state more certain than the server record allows.
 
-In 2.1.0, `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` can return the
+In 2.1.1, `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` can return the
 `FAILED` quarantine status and the `QUARANTINE_FAILED` error code. Regenerate
 clients that validate these fields against the closed enums from earlier
 OpenAPI documents.

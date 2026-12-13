@@ -106,7 +106,7 @@ managed framework override requires an explicit migration choice. A normal
 Docker build needs no helper:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 Legacy `framework` remains an explicit compatibility option for the main Spring

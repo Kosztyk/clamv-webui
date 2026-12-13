@@ -1,4 +1,4 @@
-<div th:fragment="admin-users" data-ui-build="2.3.4" data-page="users">
+<div th:fragment="admin-users" th:attr="data-ui-build=${appVersion}" data-page="users">
     <h4>Admin: Users</h4>
     <div class="alert alert-warning small">
         On first run, read the generated admin password from <code>data/bootstrap-admin-password</code>. Rotate it after sign-in.

@@ -44,7 +44,7 @@ Restricted pagination walks all candidate **metadata** in batches of 500 with a 
 
 ```bash
 mvn verify
-python3 tools/verify-token-path-scopes.py --jar target/clamav-web-client-2.1.0.jar
+python3 tools/verify-token-path-scopes.py --jar target/clamav-web-client-2.1.1.jar
 ```
 
 `ApiV1PathScopeIntegrationTest` uses real H2/JPA with case-insensitive string columns; it verifies that SQL equality actually overmatches case before checking that API results/counts remain correct. It covers lists, details, progress, own/foreign uploads, endpoint intersections, audit filtering, escaped roots, 1,201 visible jobs across metadata batches, 501 audit events, symlink issuance/retargeting, alias changes immediately after authorization, deleted-file history, unavailable/legacy roots and invalid issuance inputs. Source-worker tests cover both PATH and WATCH redirection before any daemon command.

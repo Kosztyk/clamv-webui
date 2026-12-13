@@ -1,6 +1,6 @@
 # ClamAV Web UI: home-lab setup and acceptance tests
 
-> **Current v2.1.0 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
+> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
 
 These tests use your existing LDAP login and PostgreSQL deployment. They do not
 replace the database, change Flyway history, delete volumes or require real
@@ -108,10 +108,7 @@ different credentials. LDAP/OIDC passwords are not needed for these tests.
 
 ## 4. Install and test the CLI
 
-Extract the full source package and copy the appropriate executable from
-`cli/dist`: Linux `linux_amd64` or `linux_arm64`, Mac `darwin_arm64` for Apple
-Silicon or `darwin_amd64` for Intel, Windows `windows_amd64` or `windows_arm64`.
-Verify it against `cli/dist/SHA256SUMS`. Linux/Mac example:
+Choose your OS and CPU from the [v2.1.1 release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) and [verify the CLI signature and checksums](ISSUE54_CLI_QUALITY_SIGNED_RELEASE.md). Alternatively, from the extracted source root run `(cd cli && go run ./tools/build.go)` with the [Go toolchain](../cli/README.md) to create the `cli/dist` binaries and local `SHA256SUMS`. For Linux or macOS, use the path to your chosen executable below.
 
 ```bash
 chmod +x /PATH/TO/clamctl
@@ -125,7 +122,7 @@ clamctl jobs list --limit 5 --json
 clamctl audit list --limit 5
 ```
 
-Expected: version 2.1.0, the authorized endpoint list, connectivity UP, definition
+Expected: version 2.1.1, the authorized endpoint list, connectivity UP, definition
 timestamp/version, thread counts, queue and pool memory when supported by your
 daemon. Unknown values are not evidence of zero use. CLI Basic authentication is
 local account authentication; LDAP/OIDC browser users should use an API token.

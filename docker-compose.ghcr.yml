@@ -1,7 +1,7 @@
 # Example: pull a verified release image from GitHub Container Registry.
-# Set CLAMAV_WEBUI_RELEASE_VERSION=2.1.0 (or a later approved release)
+# Set CLAMAV_WEBUI_RELEASE_VERSION only after verifying that version exists on GHCR
 # and point CLAMAV_HOST at your existing reachable clamd instance.
-# The published Web UI image supports linux/amd64 and linux/arm64.
+# The registry workflow targets linux/amd64 and linux/arm64.
 # This example does not install a second ClamAV daemon.
 services:
   clamav-web-client:

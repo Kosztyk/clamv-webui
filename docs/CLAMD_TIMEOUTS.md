@@ -59,7 +59,7 @@ Run with JDK 21/Maven:
 
 ```bash
 mvn verify
-python3 tools/verify-clamd-timeouts.py --jar target/clamav-web-client-2.1.0.jar
+python3 tools/verify-clamd-timeouts.py --jar target/clamav-web-client-2.1.1.jar
 ```
 
 `TcpClamdClientTest` uses real local TCP peers for normal framing, streaming, Windows path conversion, multiple detection records, empty/error replies, a peer that never responds, trickled replies, stalled upload writes, response caps, scan deadlines and a shared multi-command probe deadline. A fake native DNS resolver that ignores interruption verifies bounded capacity and continued literal-address resolution.

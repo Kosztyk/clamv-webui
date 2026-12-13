@@ -2,7 +2,7 @@
 
 ## Baseline and version
 
-The current application release is **v2.1.0**, retaining the seven Phase 4 roadmap items. This operations guide does not claim production validation. No database migration is necessary. Previous settings and mounted `./data` / `./conf` are preserved.
+The current application release is **v2.1.1**, retaining the seven Phase 4 roadmap items. This operations guide does not claim production validation. No database migration is necessary. Previous settings and mounted `./data` / `./conf` are preserved.
 
 ## Scope
 
