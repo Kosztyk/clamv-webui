@@ -119,14 +119,16 @@ CVE-2026-54399 (HTTP/1 header parser resource use) and CVE-2026-54428 (HTTP/2
 header decoder resource use). The refreshed advisory scan also required the
 MariaDB JDBC maintenance update **3.5.10 → 3.5.11**, covering CVE-2026-119210,
 CVE-2026-119276, CVE-2026-119280 and CVE-2026-119281. It remains on the 3.5
-line; all other existing dependency versions are preserved.
+line. These version comparisons refer to the October 2026 webhook update.
 
 References: [Apache security advisories](https://hc.apache.org/security.html),
 [MariaDB 3.5.11 release](https://github.com/mariadb-corporation/mariadb-connector-j/releases/tag/3.5.11)
 and [MariaDB maintenance compatibility](https://mariadb.com/resources/blog/whats-new-in-mariadb-connector-j-4-0/).
 
-The current runtime dependency inventory and advisory-query scope are recorded
-in [`security/webhook-runtime-dependencies.json`](security/webhook-runtime-dependencies.json).
+[`security/webhook-runtime-dependencies.json`](security/webhook-runtime-dependencies.json)
+records the runtime dependencies and advisory checks from 31 October 2026.
+For the current checkout, run `mvn dependency:list -DincludeScope=runtime`
+and compare the result with the libraries in the built JAR.
 The earlier `runtime.cdx.json` and `osv-runtime-check.json` are retained as
 historical evidence for the previous security revision; they cover its original
 156 components. A new library scan does not replace scanning the complete

@@ -5,9 +5,7 @@ import java.nio.file.Path;
 import xyz.capybara.clamav.Platform;
 import xyz.capybara.clamav.commands.scan.result.ScanResult;
 
-/**
- * The same bounded wire protocol as UnixClamdClient, without the library's unbounded TCP sockets.
- */
+/** Shares framing and operation deadlines with UnixClamdClient. */
 final class TcpClamdClient extends SocketClamdClient {
   private final Platform platform;
 

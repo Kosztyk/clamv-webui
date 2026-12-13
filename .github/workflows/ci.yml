@@ -190,6 +190,11 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.jdk }}
           cache: maven
+          # A package-only build can save an immutable cache without the clean plugin.
+          # Both JDKs run clean verify and the same built-version check.
+          cache-dependency-path: |
+            pom.xml
+            scripts/check-versions.py
       - name: Maven unit and Spring integration tests with JaCoCo coverage threshold
         run: mvn -B -ntp clean verify
       - name: Verify Maven-filtered app and OpenAPI metadata

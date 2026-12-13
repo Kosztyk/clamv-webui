@@ -96,6 +96,43 @@ class UnixClamdProtocolTest {
   }
 
   @Test
+  void rejectsStreamLimitErrorsAndIncompleteVerdicts() {
+    for (String response :
+        new String[] {
+          "INSTREAM size limit exceeded. ERROR\0",
+          "INSTREAM: Size limit reached. ERROR\0",
+          "not OK\0",
+          ": OK\0",
+          "stream: FOUND\0",
+          "stream:    FOUND\0"
+        }) {
+      var wire = new Wire(response);
+      assertThatThrownBy(() -> wire.client().scan(new ByteArrayInputStream(new byte[1])))
+          .isInstanceOf(IOException.class);
+      assertThat(wire.closed).isTrue();
+    }
+  }
+
+  @Test
+  void rejectsUnterminatedScanRecordsEvenAfterACompleteVerdict() throws Exception {
+    var stream = new Wire("stream: OK");
+    assertThatThrownBy(() -> stream.client().scan(InputStream.nullInputStream()))
+        .isInstanceOf(EOFException.class);
+    assertThat(stream.closed).isTrue();
+
+    for (String response : new String[] {"/a: OK", "/a: OK\0/b: OK", "/a: OK\0/b: OK\n"}) {
+      var multi = new Wire(response);
+      assertThatThrownBy(() -> multi.client().parallelScan(Path.of("/")))
+          .isInstanceOf(EOFException.class);
+      assertThat(multi.closed).isTrue();
+    }
+
+    var complete = new Wire("/a: OK\0/b: OK\0");
+    assertThat(complete.client().parallelScan(Path.of("/"))).isSameAs(ScanResult.OK.INSTANCE);
+    assertThat(complete.closed).isTrue();
+  }
+
+  @Test
   void errorsEmptyRepliesAndTimeoutsNeverBecomeCleanResultsAndAlwaysClose() throws Exception {
     for (String response : new String[] {"", "/file: Access denied ERROR\0", "garbage\0"}) {
       var wire = new Wire(response);

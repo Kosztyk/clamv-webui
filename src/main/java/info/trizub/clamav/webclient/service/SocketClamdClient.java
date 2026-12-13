@@ -101,8 +101,7 @@ abstract class SocketClamdClient implements ClamdClient {
         }
         write(channel, ByteBuffer.allocate(4), totalDeadline);
       }
-      return read(
-          channel, totalDeadline, command.equals("STATS"), command.startsWith("MULTISCAN "));
+      return read(channel, totalDeadline, command, scan);
     }
   }
 
@@ -116,8 +115,11 @@ abstract class SocketClamdClient implements ClamdClient {
     }
   }
 
-  private static String read(WireConnection channel, long deadline, boolean stats, boolean multi)
+  private static String read(WireConnection channel, long deadline, String command, boolean scan)
       throws IOException {
+    boolean stats = "STATS".equals(command);
+    boolean multi = command.startsWith("MULTISCAN ");
+    boolean terminated = false;
     ByteArrayOutputStream output = new ByteArrayOutputStream();
     ByteBuffer bytes = ByteBuffer.allocate(8192);
     int recordLength = 0;
@@ -125,7 +127,11 @@ abstract class SocketClamdClient implements ClamdClient {
     while (true) {
       checkDeadline(deadline);
       int count = channel.read(bytes);
-      if (count < 0) break;
+      if (count < 0) {
+        // MULTISCAN ends at EOF, but every verdict must have its own NUL terminator.
+        if (scan && !terminated) throw new EOFException("Incomplete ClamD scan response.");
+        break;
+      }
       if (count == 0) {
         channel.await(SelectionKey.OP_READ, deadline);
         continue;
@@ -134,7 +140,8 @@ abstract class SocketClamdClient implements ClamdClient {
       boolean end = false;
       while (bytes.hasRemaining()) {
         int value = bytes.get() & 255;
-        if (value == 0) {
+        terminated = value == 0;
+        if (terminated) {
           if (!stats && !multi) {
             end = true;
             break;
@@ -189,11 +196,15 @@ abstract class SocketClamdClient implements ClamdClient {
       String line = raw.trim();
       if (line.endsWith(" FOUND")) {
         int separator = line.lastIndexOf(": ");
-        if (separator < 1) throw new IOException("Malformed ClamD detection response.");
+        int end = line.length() - " FOUND".length();
+        if (separator < 1 || separator + 2 >= end)
+          throw new IOException("Malformed ClamD detection response.");
+        String signature = line.substring(separator + 2, end);
+        if (signature.isBlank()) throw new IOException("Missing ClamD signature.");
         found
             .computeIfAbsent(line.substring(0, separator), key -> new LinkedHashSet<>())
-            .add(line.substring(separator + 2, line.length() - 6));
-      } else if (line.endsWith(" OK")) ok = true;
+            .add(signature);
+      } else if (line.endsWith(": OK") && line.length() > 4) ok = true;
       else if (!line.isBlank()) throw new IOException("ClamD scan failed: " + line);
     }
     if (!found.isEmpty()) return new ScanResult.VirusFound(found);
