@@ -117,7 +117,7 @@ abstract class SocketClamdClient implements ClamdClient {
 
   private static String read(WireConnection channel, long deadline, String command, boolean scan)
       throws IOException {
-    boolean stats = command.equals("STATS");
+    boolean stats = "STATS".equals(command);
     boolean multi = command.startsWith("MULTISCAN ");
     boolean terminated = false;
     ByteArrayOutputStream output = new ByteArrayOutputStream();
