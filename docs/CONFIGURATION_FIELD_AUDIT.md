@@ -13,7 +13,7 @@ Current issue #18 adds four live cleanup/history fields, bringing the catalog to
 The audit covers all **107 fields**, across seven categories: **19 live** and **88 restart-bound**. It checks the global editor, review/apply boundary, encrypted credential storage, deployment precedence, startup snapshots and runtime consumers. The application still builds directly with:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 ## Corrections found by the audit

@@ -60,27 +60,24 @@ publish a draft manually in GitHub after verifying the assets.
 
 ### Correct version and tag
 
-The current source is **`2.1.0`** in `pom.xml`, so the canonical final-release
-tag is **`v2.1.0`**. Historical prerelease spellings remain historical and are
+The current source is **`2.1.1`** in `pom.xml`, so the canonical final-release
+tag is **`v2.1.1`**. Historical prerelease spellings remain historical and are
 not reused. The release workflow requires the tag to match the Maven version
 exactly and to point at a commit already merged into `main` with a successful
 main-push `gate` run.
 
-Once this change is merged into `main` and its `gate` is green:
+Before tagging, confirm that `v2.1.1` does not already exist. Use the exact commit from the successful `main` push run, even if `main` advances during verification.
 
 ```bash
 git fetch origin main --tags
-git switch main
-git pull --ff-only origin main
-git tag -a v2.1.0 -m 'ClamAV Web UI v2.1.0'
-git push origin v2.1.0
+git tag -a v2.1.1 -m 'ClamAV Web UI v2.1.1' "${VERIFIED_MAIN_SHA:?Set VERIFIED_MAIN_SHA to the green main commit}"
+git push origin v2.1.1
 ```
 
-Do not move or reuse an already published release tag. For an offline/CI dry
-run without creating a release:
+Do not move or reuse an already published release tag. To rerun verification on GitHub without creating a release, dispatch the workflow against an existing tag.
 
 ```bash
-gh workflow run release.yml --ref main -f tag=v2.1.0
+gh workflow run release.yml --ref main -f tag=v2.1.1
 ```
 
 The tag must already exist in GitHub; dry-run still verifies its provenance

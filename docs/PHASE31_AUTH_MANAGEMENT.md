@@ -1,6 +1,6 @@
 # ClamAV Web UI 2.0.0 — Phase 3.1 Authentication Management
 
-> **Current v2.1.0 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
+> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](CONFIGURATION_CONSOLIDATION.md) and [current setup](CONFIGURATION_CENTER.md).
 
 > Historical phase notes. In the Configuration Center edition, explicit deployment values override central and legacy UI settings; central identity changes require restart. Use [current Configuration Center instructions](CONFIGURATION_CENTER.md) for precedence, encrypted configuration and recovery.
 

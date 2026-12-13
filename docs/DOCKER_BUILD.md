@@ -1,15 +1,12 @@
 # Building the Web UI container
 
-For the 30 October 2026 dependency security revision, follow
-[Security dependency update](SECURITY_DEPENDENCY_UPDATE.md). Use `--pull` and a
-fresh build, then scan the resulting local image. An existing image is not
-updated by replacing the source archive.
+Build from the [v2.1.1 source](releases/v2.1.1.md) with `--pull` and scan the resulting local image. Replacing the source archive leaves existing images unchanged.
 
 Extract the full source archive and run from the directory containing
 `Dockerfile`, `pom.xml`, `src/` and `dashboards/`:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 The Dockerfile runs the application as `10001:10001` (issue #10). The JAR
@@ -25,15 +22,14 @@ for optional operator tuning; the defaults need no build helper.
 
 See [Update and verify](UPDATE_AND_VERIFY.md) for the complete existing-deployment
 procedure and copyable runtime checks, including local HTTPS with a self-signed
-certificate. [Update notes](UPDATE_NOTES_2026_10_31.md) summarize compatibility
+certificate. [Release notes](releases/v2.1.1.md) summarize compatibility
 and the optional settings.
 
 The build stage uses Maven 3.10.0 with JDK 26, targets Java 21 and runs
 `mvn verify` including tests. CI checks the packaged application bytecode and
 the running Java version. The Java 21 runtime contains the application, native
 `clamdtop` and its PTY helper. Java, Maven and Go are not required on the Docker
-host. The standalone CLI/MCP binaries under `cli/dist` run separately; this
-Dockerfile builds the Web UI container.
+host. Build the [standalone CLI/MCP executables](CLI.md) separately or use the signed release binaries.
 
 For a fresh deployment using the included Compose file:
 
@@ -46,10 +42,13 @@ docker compose up -d --build
 docker compose logs -f clamav-web-client
 ```
 
-The included Compose file starts a ClamAV daemon and opens the Web UI first-run
-setup at `http://YOUR_SERVER:8080/setup/`. Choose H2 or an existing external
-database and enter `clamav-server:3310` for the bundled scanner. No nginx is
-required; see [the setup steps](CONFIGURATION_CENTER.md). An existing deployment should retain its own Compose environment,
+The root `docker-compose.yml` starts a ClamAV 1.5.5 scanner by digest unless
+`CLAMAV_BASE_IMAGE` overrides it. By default, open `http://127.0.0.1:8081/setup/`
+on the Docker host. For remote setup, use a tunnel or a trusted HTTPS proxy.
+The Web UI uses `clamav-server:3310` on the Compose network. Choose H2 or an
+existing external database using the [setup steps](CONFIGURATION_CENTER.md).
+
+An existing deployment should retain its own Compose environment,
 external database settings, endpoint configuration, secrets and volume mounts.
 Do not replace runtime settings or delete `conf`/`data` to update application
 source.
@@ -64,7 +63,7 @@ If using an existing deployment Compose, select the locally built image in its
 Web UI service:
 
 ```yaml
-image: clamav-web-client:2.1.0-local
+image: clamav-web-client:2.1.1-local
 pull_policy: never
 ```
 
@@ -78,7 +77,7 @@ docker compose logs -f clamav-web-client
 When building on an ARM Mac for an x86-64 server, select the deployment platform:
 
 ```bash
-docker build --platform linux/amd64 --pull -t clamav-web-client:2.1.0-local .
+docker build --platform linux/amd64 --pull -t clamav-web-client:2.1.1-local .
 ```
 
 The resulting image stays on the build machine until transferred to the server

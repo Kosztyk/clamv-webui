@@ -4,11 +4,14 @@
  * Run with NODE_PATH=<tool-directory>/node_modules node scripts/test-rest-integration.cjs.
  */
 const fs=require('fs'),os=require('os'),path=require('path'),assert=require('assert/strict');
-const {spawn}=require('child_process');
+const {spawn,execFileSync}=require('child_process');
 const {JSDOM,CookieJar}=require('jsdom');
 const root=path.resolve(__dirname,'..');
 const apiSource=process.env.REST_API_SOURCE;
 if(!apiSource)throw new Error('Set REST_API_SOURCE to the custom REST API source directory');
+const version=execFileSync('python3',[path.join(root,'scripts/check-versions.py'),'--print-version'],{encoding:'utf8'}).trim();
+const jar=path.join(root,'target','clamav-web-client-'+version+'.jar');
+if(!fs.existsSync(jar))throw new Error('Build the application with mvn package first: '+jar);
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'clamav-gui-e2e-'));
 const guiPort=18081,apiPort=13001;
 const base='http://127.0.0.1:'+guiPort;
@@ -25,7 +28,7 @@ async function wait(fn,message,timeout=30000){const end=Date.now()+timeout;let l
     require.cache[clam]={id:clam,filename:clam,loaded:true,exports:class {async init(){return {getVersion:async()=> 'ClamAV test/1/Mon Sep 28 2026',scanFile:async p=>{const b=await fs.readFile(p);await new Promise(r=>setTimeout(r,150));if(b.includes('SIMULATE-FAIL'))throw new Error('Simulated scan failure');return {isInfected:b.includes('SIMULATE-INFECTED'),viruses:b.includes('SIMULATE-INFECTED')?['Test.Signature']:[]};}};}}};
     req('./src/server').makeServer(req('./src/config')).then(s=>{process.on('SIGTERM',async()=>{s.close();await s.jobs.stop();process.exit();});});
   `],{REST_API_SOURCE:apiSource,APP_HOST:'127.0.0.1',APP_PORT:String(apiPort),APP_API_KEY:key,APP_FORM_KEY:'FILES',APP_DATA_DIR:path.join(temp,'api-state'),APP_TEMP_FILE_DIR:path.join(temp,'api-uploads'),APP_MAX_CONCURRENT_SCANS:'1',NODE_ENV:'test'});
-  child('gui','java',['-jar',path.join(root,'target/clamav-web-client-2.3.9-kosz.2.jar'),'--server.address=127.0.0.1','--server.port='+guiPort,'--spring.datasource.url=jdbc:h2:mem:e2e;MODE=PostgreSQL;DB_CLOSE_DELAY=-1'],{CLAMAV_REST_URL:'http://127.0.0.1:'+apiPort,CLAMAV_REST_API_KEY:key,CLAMAV_REST_TIMEOUT_SECONDS:'3'});
+  child('gui','java',['-jar',jar,'--server.address=127.0.0.1','--server.port='+guiPort,'--spring.datasource.url=jdbc:h2:mem:e2e;MODE=PostgreSQL;DB_CLOSE_DELAY=-1'],{CLAMAV_REST_URL:'http://127.0.0.1:'+apiPort,CLAMAV_REST_API_KEY:key,CLAMAV_REST_TIMEOUT_SECONDS:'3'});
   await wait(async()=>{const r=await fetch(base+'/login');return r.ok;},'GUI startup');
   await wait(async()=>{const r=await fetch('http://127.0.0.1:'+apiPort+'/api/v1/stats',{headers:{'X-API-Key':key}});return r.ok;},'API startup');
   const login=await fetch(base+'/login'),loginHtml=await login.text();

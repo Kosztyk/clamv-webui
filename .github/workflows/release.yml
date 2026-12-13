@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing SemVer tag to dry-run (example: v2.1.0)'
+        description: 'Existing SemVer tag to dry-run (example: v2.1.1)'
         required: true
         type: string
 
@@ -69,6 +69,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          cache-dependency-path: |
+            pom.xml
+            scripts/check-versions.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -235,6 +238,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          cache-dependency-path: |
+            pom.xml
+            src/test/java/info/trizub/clamav/webclient/db/Phase2DatabaseIT.java
       - name: Require Testcontainers database migration integration tests
         env:
           DB_VENDOR: ${{ matrix.vendor }}
@@ -622,6 +628,7 @@ jobs:
           python3 scripts/test-clamd-compose-isolation.py --runtime
       - name: Promote the SAME verified OCI index digest to release tags
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ${{ steps.meta.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
           RELEASE_TAG: ${{ needs.verify-tag.outputs.tag }}

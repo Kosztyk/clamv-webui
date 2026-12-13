@@ -16,7 +16,7 @@ spec.loader.exec_module(smoke)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--jar', type=Path, default=ROOT / 'target/clamav-web-client-2.1.0.jar')
+    parser.add_argument('--jar', type=Path, default=smoke.default_jar())
     args = parser.parse_args()
     jar = args.jar.resolve()
     if not jar.is_file():

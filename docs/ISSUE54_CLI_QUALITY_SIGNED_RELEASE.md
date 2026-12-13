@@ -1,6 +1,6 @@
 # Issue #54 — Go CLI security, reproducibility and signed checksums
 
-The full PR CI run passed the CLI platform, build and integration jobs. The tag workflow handles release signing. [Full CI run](https://github.com/Kosztyk/clamv-webui/actions/runs/45055371545)
+Review the [CI run](https://github.com/Kosztyk/clamv-webui/actions/workflows/ci.yml) for the exact release commit. The [tag workflow](https://github.com/Kosztyk/clamv-webui/actions/workflows/release.yml) handles release signing.
 
 ## Unified CI gate
 
@@ -8,7 +8,7 @@ On CLI changes (`cli/`, relevant scripts, the canonical `pom.xml`, or either CI/
 
 | Job | Checks | Output |
 |---|---|---|
-| `cli-test` | Go 1.25 from `cli/go.mod`; Linux/macOS/Windows unit tests and `go vet`; Linux race detector, `staticcheck` 2026.1, `govulncheck` v1.1.4 | Test failure status, blocks `gate` |
+| `cli-test` | Go 1.25 module with the Go 1.26.12 toolchain from `cli/go.mod`; Linux/macOS/Windows unit tests and `go vet`; Linux race detector, `staticcheck` 2026.1, `govulncheck` v1.1.4 | Test failure status, blocks `gate` |
 | `cli-build` | Twice independently compile every supported Linux/macOS/Windows amd64/arm64 executable using the exact POM version | `cli/dist/`, JSON manifest, six-entry SHA256SUMS |
 | `cli-integration` | Download CI binary artifact, verify all SHA-256 hashes and Linux `--json --version`; package the actual Spring JAR and run `TestSpringApplication` against an isolated fake ClamD | Validates real CLI/API compatibility and scanner behavior |
 
@@ -32,16 +32,16 @@ cosign sign-blob --yes --new-bundle-format \
 
 Cosign uses GitHub OIDC keyless signing; no repository signing key or private-key secret is required. The signing identity is restricted to the **exact tag-triggered** `.github/workflows/release.yml` path and the GitHub OIDC issuer. The draft and approved publication jobs reverify **the signature, signer identity and SHA-256 data**, not just the existence of the bundle. The image-signing and digest-smoke workflow from issue #51 remains required.
 
-The automated release workflow includes all six CLI executables, `clamctl-SHA256SUMS`, `clamctl-SHA256SUMS.sigstore.json`, and the release-wide `SHA256SUMS`. The checks in `scripts/release-assets.py` cover the signed CLI inventory and its bundle. Check the GitHub release's assets for signed binaries and their verification files. [Release notes](releases/v2.1.0.md)
+The automated release workflow includes all six CLI executables, `clamctl-SHA256SUMS`, `clamctl-SHA256SUMS.sigstore.json`, and the release-wide `SHA256SUMS`. The checks in `scripts/release-assets.py` cover the signed CLI inventory and its bundle. Check the GitHub release's assets for signed binaries and their verification files. [Release notes](releases/v2.1.1.md)
 
 ### Verification by users
 
-Download the six CLI binaries and both `clamctl-SHA256SUMS*` assets from the same release. On macOS/Linux, install Cosign and run from that directory (the helper script is included in the source archive):
+Download the six CLI binaries and both `clamctl-SHA256SUMS*` assets from the same release. On macOS or Linux, install Cosign, save these assets in the extracted source root beside `scripts/` and run the following from that root.
 
 ```bash
 export GITHUB_REPOSITORY=Kosztyk/clamv-webui
 bash scripts/issue54-verify-cli-signature.sh \
-  clamctl-SHA256SUMS clamctl-SHA256SUMS.sigstore.json v2.1.0
+  clamctl-SHA256SUMS clamctl-SHA256SUMS.sigstore.json v2.1.1
 sha256sum -c clamctl-SHA256SUMS
 ```
 

@@ -2,7 +2,9 @@
 
 ## Baseline and invariant
 
-The upgrade job selects the newest published earlier-version release for the candidate. For `2.1.0-beta2` it selected `v2.1beta1` at commit `d06ea6a8ea4d2fd6c89fea1c4be7f55707c77eb3`. This release also supplies the frozen fixture identified in `config/upgrade-baseline.json`. Its Flyway migrations end at V4 and the candidate adds V5–V12.
+The upgrade job selects the newest eligible published predecessor. For 2.1.1, the v2.1.0 predecessor and candidate both use Flyway V12. Even without a new migration, the job exercises the same persisted records and encryption keys after the application upgrade.
+
+The frozen fixture in `config/upgrade-baseline.json` came from `v2.1beta1` at commit `d06ea6a8ea4d2fd6c89fea1c4be7f55707c77eb3`. It independently tests the older V4 to V12 migration path.
 
 No production credentials, addresses, database dumps or SQL exports are included in the repository. The versioned `src/test/resources/upgrade-fixtures/v2.1beta1/seed.sql.template` creates only synthetic historical records, with runtime-injected random API bearer-token hashes and properly authenticated AES-GCM ciphertext for LDAP/OIDC; the paired frozen V1/V3/V4 H2 SQL files are predecessor-era schema fixtures. Plaintext secrets and actual populated databases remain in a temporary CI runner directory and are never uploaded as artifacts.
 
@@ -36,4 +38,4 @@ When the published predecessor’s schema requires an updated synthetic fixture,
 
 ## Validation limits
 
-The audit ran the published predecessor and candidate JARs against persistent H2 and PostgreSQL 17.11 databases. Both passed the authenticated HTTP checks and upgraded from Flyway V4 to V12 while keeping the seeded records and configuration. The two-image Docker verification remains a release gate.
+The earlier V4 to V12 audit ran the published predecessor and candidate JARs against persistent H2 and PostgreSQL 17.11 databases. Both passed the authenticated HTTP checks and upgraded from Flyway V4 to V12 while keeping the seeded records and configuration. The two-image Docker verification remains a release gate.

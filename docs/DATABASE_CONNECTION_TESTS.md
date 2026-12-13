@@ -61,7 +61,7 @@ python3 scripts/test_configuration_database_setup.py
 This correction is inside the ordinary application source/JAR. Build the complete source normally:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 ```
 
 Keep existing persistent conf/data volumes and database selection when replacing the image. No special Compose fields or build helper flag is required. See [Configuration Center](CONFIGURATION_CENTER.md), [the complete guide](COMPLETE_USER_GUIDE.md), [validation](CONFIGURATION_CENTER_VALIDATION.md) and [source-package privacy](SOURCE_PACKAGE_PRIVACY.md).

@@ -62,7 +62,10 @@ def positive_negative_checksum():
         try: sign.verify(release)
         except ValueError: print('PASS: signature inventory rename/duplicate rejected')
         else: raise AssertionError('Duplicate inventory accepted')
-        assert repro.version_from_pom() == '2.1.0'
+        canonical = subprocess.check_output(
+            [sys.executable, str(ROOT/'scripts/check-versions.py'), '--print-version'], text=True
+        ).strip()
+        assert repro.version_from_pom() == canonical
         for wrong in ('-1','hi','18446744073709551616000000x'):
             try: repro.source_date_epoch(wrong)
             except ValueError: pass

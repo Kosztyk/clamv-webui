@@ -1,21 +1,23 @@
-# ClamAV Web UI 2.1.0 — Complete User, Administrator & Deployment Guide
+# ClamAV Web UI 2.1.1 — Complete User, Administrator & Deployment Guide
 
-**Documentation edition:** 1 November 2026
+**Documentation edition:** 13 December 2026
 
-**Source edition:** application 2.1.0 with Configuration Center, the security dependency updates and issues #10, #11 and #12
+**Source edition:** [ClamAV Web UI 2.1.1](releases/v2.1.1.md), including `clamctl` and its MCP server
 
 **Example registry image:** `kosztyk/clamav-web-client:v2`  
-**Current local build tag:** `clamav-web-client:2.1.0-local`
+**Current local build tag:** `clamav-web-client:2.1.1-local`
 
 This is the **single, consolidated how-to** for people deploying, administering or using ClamAV Web UI. It covers all available browser pages and fields, deployment alternatives, environment variables and persisted settings, authentication, database and scan modes, native ClamdTop, the *separate* REST bridge, machine APIs, CLI, MCP, monitoring, upgrade and troubleshooting. Where the source explicitly leaves a feature unsupported, the limitation is documented rather than presented as an option.
 
-> **Image provenance:** The current source includes Spring Boot 4.2.0, PostgreSQL JDBC 42.7.15, the non-root runtime, opt-in reverse-proxy HTTPS recognition and webhook resilience. Updating this repository does not publish a Docker Hub image. Verify the image digest before assuming the example `v2` tag includes these changes, or build the current source normally with `docker build --pull -t clamav-web-client:2.1.0-local .`.
+> **Image provenance:** The current source includes Spring Boot 4.2.0, PostgreSQL JDBC 42.7.15, the non-root runtime, opt-in reverse-proxy HTTPS recognition and webhook resilience. Updating this repository does not publish a Docker Hub image. Verify the image digest before assuming the example `v2` tag includes these changes, or build the current source normally with `docker build --pull -t clamav-web-client:2.1.1-local .`.
+
+**What changed in 2.1.1.** The Web UI still runs on Java 21. The ClamAV client 2.3.0 integration keeps time limits for TCP and Unix sockets and rejects malformed or incomplete scan replies. Check any OIDC provider's issuer and subject before rollout using the [OIDC compatibility guide](OIDC_CONFIGURATION_COMPATIBILITY.md). The root Compose file pins the scanner to ClamAV 1.5.5 unless `CLAMAV_BASE_IMAGE` overrides it. The native `clamdtop` monitor in the Web UI image is a separate component.
 
 **Configuration Center:** `/admin/configuration-center` provides categorized, conditional fields with deployment locks, review and live/restart tracking. Fresh installs and failed startup use protected `/setup/` before the database initializes. Direct HTTP setup works on the published application port; confirm HTTP configuration on the page before submitting credentials. A reverse proxy is optional. Start with [Configuration Center and minimal Compose](CONFIGURATION_CENTER.md); use the [full field reference](CONFIGURATION_REFERENCE.md). Existing Compose configuration remains supported.
 
 For the current upgrade procedure and expected runtime test results, including
 LAN access with a self-signed certificate, see [Update and verify](UPDATE_AND_VERIFY.md).
-The [update notes](UPDATE_NOTES_2026_10_31.md) summarize defaults and compatibility;
+The [release notes](releases/v2.1.1.md) summarize defaults and compatibility;
 [field validation](FIELD_VALIDATION.md) distinguishes reported deployments from
 automated test coverage.
 
@@ -349,9 +351,9 @@ Run in the extracted application source folder or Git checkout (containing `pom.
 
 ```bash
 mvn -B -ntp verify  # optional when host has Maven and JDK installed
-docker build --pull -t clamav-web-client:2.1.0-local .
+docker build --pull -t clamav-web-client:2.1.1-local .
 # Optional: scan local image if Docker Scout is installed:
-docker scout cves local://clamav-web-client:2.1.0-local
+docker scout cves local://clamav-web-client:2.1.1-local
 ```
 
 The Dockerfile builds the application using Maven 3.10.0 and JDK 26 targeting Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
@@ -359,7 +361,7 @@ The Dockerfile builds the application using Maven 3.10.0 and JDK 26 targeting Ja
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.0-local
+    image: clamav-web-client:2.1.1-local
     pull_policy: never
     # Keep all the rest of your production ports/env/volumes as they were.
 ```
@@ -1067,14 +1069,14 @@ server {
 
 ## 23. `clamctl` CLI — installation, commands and exit codes
 
-`clamctl` is a **separate** portable executable available for Linux, macOS and Windows on AMD64/ARM64 in the uploaded full-source archive's `cli/dist`. Choose the binary matching your CPU and OS. The archive includes `cli/dist/SHA256SUMS`; verify the artifact checksum before use. A Git checkout may not include compiled release binaries; obtain a published release or build from `cli/` with Go as documented in [`cli/README.md`](../cli/README.md).
+Download the executable for your platform from [v2.1.1](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) and [verify the signed CLI checksums](ISSUE54_CLI_QUALITY_SIGNED_RELEASE.md) before installation. Linux, macOS and Windows builds are available for AMD64 and ARM64.
 
-**macOS Apple Silicon example** when the full-source ZIP is unpacked:
+The full-source ZIP includes the Go source. To build your own executable for macOS on Apple Silicon, start in the extracted project root with [Go installed](../cli/README.md).
 
 ```bash
-chmod +x cli/dist/darwin_arm64/clamctl
-./cli/dist/darwin_arm64/clamctl --help
-# Optional install, after checking SHA256SUMS:
+(cd cli && go run ./tools/build.go -targets darwin/arm64)
+(cd cli/dist && shasum -a 256 -c SHA256SUMS)
+./cli/dist/darwin_arm64/clamctl --version
 sudo install -m 0755 cli/dist/darwin_arm64/clamctl /usr/local/bin/clamctl
 ```
 

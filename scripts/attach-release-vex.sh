@@ -9,7 +9,7 @@ usage() {
   cat >&2 <<'EOF'
 Usage: bash scripts/attach-release-vex.sh IMAGE:TAG [VERSION]
 Example:
-  bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:v2.1.0 2.1.0
+  bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:v2.1.1 2.1.1
 
 Docker Scout's experimental attestation command is invoked with the existing
 tagged registry reference. The generated OpenVEX document itself remains bound

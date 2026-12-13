@@ -72,7 +72,7 @@ COPY --from=runtime-rootfs / /
 ENV JAVA_HOME=/opt/java/openjdk \
     PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
-ARG CLAMAV_APP_VERSION=2.1.0
+ARG CLAMAV_APP_VERSION=2.1.1
 LABEL org.opencontainers.image.version=$CLAMAV_APP_VERSION
 WORKDIR /app
 

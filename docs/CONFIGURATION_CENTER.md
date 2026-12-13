@@ -1,6 +1,6 @@
 # Configuration Center
 
-This source edition implements the proposed Configuration Center inside ClamAV Web UI 2.1.0. It is part of the ordinary JAR and Docker build. No helper flag or image patch is required.
+ClamAV Web UI 2.1.1 includes Configuration Center in the ordinary JAR and Docker build. No helper flag or image patch is required.
 
 The administration page is **Administration → Configuration center**, `/admin/configuration-center`. The independent first-run/recovery page is `/setup/`. All seven categories use the same validated catalogue and persistence layer.
 
@@ -11,7 +11,7 @@ The complete, current steps are also in [README: Configuration Center](../README
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.0-local
+    image: clamav-web-client:${CLAMAV_WEBUI_IMAGE_TAG:-local}
     pull_policy: never
     container_name: clamav-web-client
     ports:
@@ -19,6 +19,7 @@ services:
     volumes:
       - clamav-conf:/app/conf
       - clamav-data:/app/data
+    stop_grace_period: 60s
     restart: unless-stopped
 
 volumes:
@@ -27,12 +28,13 @@ volumes:
 ```
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.0-local .
+export CLAMAV_WEBUI_IMAGE_TAG=2.1.1-local
+docker build --pull -t "clamav-web-client:$CLAMAV_WEBUI_IMAGE_TAG" .
 docker compose -f docker-compose.yaml up -d
 docker exec clamav-web-client sh -c 'cat /app/conf/configuration-recovery-token; echo'
 ```
 
-This example uses named volumes and requires no application environment variables. Docker initializes their permissions from the non-root image. The Web UI starts before any database connection is opened; the scanner itself is a separate service. Keep existing deployments' original conf/data mounts and SQL connection. The older [bind-mount example](../docker-compose.configuration-center.yaml) is also supported; prepare its host directories for UID/GID 10001 according to [non-root deployment](NON_ROOT_CONTAINER.md). The optional `deploy-configuration-center.sh` uses that bind-mount example; neither it nor `build-and-start.sh` is required for these application features.
+Keep `CLAMAV_WEBUI_IMAGE_TAG` in the Compose environment for later recreations. This example uses named volumes and requires no application environment variables. Docker initializes their permissions from the non-root image. The Web UI starts before any database connection is opened; the scanner itself is a separate service. Keep existing deployments' original conf/data mounts and SQL connection. The older [bind-mount example](../docker-compose.configuration-center.yaml) is also supported; prepare its host directories for UID/GID 10001 according to [non-root deployment](NON_ROOT_CONTAINER.md). The optional `deploy-configuration-center.sh` uses that bind-mount example; neither it nor `build-and-start.sh` is required for these application features.
 
 Open `http://YOUR_DOCKER_HOST:8080/setup/` (or `http://localhost:8080/setup/` on that host). The container name in the token command must identify this same instance. To address the service regardless of its container name, use:
 

@@ -64,7 +64,7 @@ def check(ci_path:Path, release_path:Path):
     sign=(ROOT/'scripts/issue54-verify-cli-signature.sh').read_text()
     assert '--new-bundle-format' in sign and '--certificate-identity "$identity"' in sign and "--certificate-oidc-issuer 'https://token.actions.githubusercontent.com'" in sign, 'Signature verifier does not bind exact GitHub OIDC identity'
     assert 'clamctl-SHA256SUMS' in (ROOT/'scripts/release-assets.py').read_text(), 'Signed CLI evidence omitted from release assets'
-    assert 'target/clamav-web-client-2.1.0.jar' not in (ROOT/'scripts/test-clamctl-integration.py').read_text(), 'Hard-coded stale Spring version'
+    assert not re.search(r'clamav-web-client-\d+\.\d+\.\d+[^/\s]*\.jar', (ROOT/'scripts/test-clamctl-integration.py').read_text()), 'Hard-coded stale Spring version'
     assert re.search(r'\bversion\s*=\s*pom\.findtext', (ROOT/'scripts/test-clamctl-integration.py').read_text()), 'Spring integration must derive version from POM'
     print('PASS: issue #54 split CLI jobs, staticcheck, govulncheck, deterministic builds, version, OIDC signing and gate policy')
 

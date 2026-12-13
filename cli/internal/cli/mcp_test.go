@@ -153,7 +153,7 @@ func TestMCPDiscoveryToolsAndResources(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	session := mcpSession(t, b.server("2.1.0"))
+	session := mcpSession(t, b.server(testVersion))
 	tools, err := session.ListTools(context.Background(), nil)
 	if err != nil || len(tools.Tools) != 5 {
 		t.Fatal("tool discovery", err)
@@ -220,7 +220,7 @@ func TestMCPEndpointIDNumberForms(t *testing.T) {
 				w.WriteHeader(http.StatusAccepted)
 				writeJSON(w, map[string]string{"jobId": "number-form"})
 			})
-			session := mcpSession(t, b.server("2.1.0"))
+			session := mcpSession(t, b.server(testVersion))
 			mcpCall(t, session, "clamav_scan_path", map[string]any{"path": "/scan", "endpoint_id": json.Number(literal)}, false)
 		})
 	}
@@ -233,7 +233,7 @@ func TestMCPRejectsInvalidArgumentsAndKeepsAPIAuthorization(t *testing.T) {
 		w.WriteHeader(403)
 		writeJSON(w, map[string]string{"error": "forbidden", "message": "private server path"})
 	})
-	session := mcpSession(t, b.server("2.1.0"))
+	session := mcpSession(t, b.server(testVersion))
 	for _, test := range []struct {
 		name string
 		args any
@@ -333,7 +333,7 @@ func TestMCPWaitErrorsAndConcurrency(t *testing.T) {
 	if err := os.WriteFile(file, []byte("sample"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	session := mcpSession(t, b.server("2.1.0"))
+	session := mcpSession(t, b.server(testVersion))
 	result := mcpCall(t, session, "clamav_scan_file", map[string]any{"file_path": file}, true)
 	if !transport.polled.Load() {
 		t.Fatal("the accepted job ID was never polled")
@@ -384,7 +384,7 @@ func (tr mcpAuthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 	b, _ := testMCPBridge(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, []endpoint{{7, "Primary", true}}) })
 	token := strings.Repeat("m", 40)
-	handler, err := mcpHTTPHandler(b.server("2.1.0"), token, []string{"https://assistant.example"})
+	handler, err := mcpHTTPHandler(b.server(testVersion), token, []string{"https://assistant.example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 		t.Fatal("unbounded HTTP frame", response.StatusCode)
 	}
 	for _, origin := range []string{"*", "http://assistant.example", "https://assistant.example/path", "https://user:password@assistant.example"} {
-		if _, err := mcpHTTPHandler(b.server("2.1.0"), token, []string{origin}); err == nil {
+		if _, err := mcpHTTPHandler(b.server(testVersion), token, []string{origin}); err == nil {
 			t.Fatal("invalid Origin accepted", origin)
 		}
 	}
@@ -496,7 +496,7 @@ func TestMCPHTTPApplicationLifecycle(t *testing.T) {
 	token := strings.Repeat("l", 40)
 	h.env["CLAMAV_MCP_HTTP_TOKEN"] = token
 	ready := make(mcpNoticeWriter, 1)
-	a := New(strings.NewReader(""), io.Discard, ready, "2.1.0")
+	a := New(strings.NewReader(""), io.Discard, ready, testVersion)
 	a.Getenv = func(key string) string { return h.env[key] }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
