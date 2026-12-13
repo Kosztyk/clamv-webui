@@ -206,13 +206,20 @@ def main():
             draft = {'version': view['version'], 'changes': {'spring.datasource.password': SECRET,
                      'clamav.service.host': '127.0.0.1', 'clamav.service.port': '9'}}
             check(app.api('review', draft, origin=app.base)[0] == 400, 'HTTP credential submission requires explicit transport confirmation')
+            # Match the saved Direct HTTP choice in configuration-center.js.
+            # The acknowledgement alone only permits sending the current draft.
             draft['acknowledgeHttp'] = True
+            draft['changes']['server.servlet.session.cookie.secure'] = 'false'
             status, reviewed = app.api('review', draft, origin=app.base)
             check(status == 200 and SECRET not in json.dumps(reviewed), 'Confirmed direct HTTP credentials can be reviewed without echoing them')
             status, saved = app.api('apply', {'reviewId': reviewed['reviewId'], 'acknowledgeDatabase': True,
                                            'acknowledgeHttp': True}, origin=app.base)
             check(status == 200 and SECRET not in (direct / 'conf/configuration-center.properties').read_text(),
                   'Direct HTTP setup persists encrypted database credentials')
+            saved_properties = (direct / 'conf/configuration-center.properties').read_text().splitlines()
+            check('server.servlet.session.cookie.secure=false' in saved_properties and
+                  not any(row.startswith('server.forward-headers-strategy=') for row in saved_properties),
+                  'Direct HTTP persists the selected cookie policy without enabling proxy trust')
             check(app.api('start', {}, origin=app.base)[0] == 200, 'Direct HTTP setup explicitly hands off to Spring')
             app.wait('/login')
             app.login()

@@ -52,12 +52,43 @@ def maven_transfer_status(output: str) -> str | None:
     return match.group(1) if match else None
 
 
-def build_upgrade_image(image: str, context: Path, *, max_attempts: int = 4) -> None:
-    cmd = ['docker','build','--progress=plain','-t',image,str(context)]
+V210_COMMIT = '2b3fbbe5698148e463cf509da5390a93f99ed45d'
+V210_DOCKERFILE_SHA256 = '49c98f8644197b78859c955206bff59f379c0196fb687268df95e18d8d6c79fb'
+MSPACK_SHA256 = '1834d1079a6e8db9546fa95d3a1fc2cf676124a8a60bbdd7f30b2db4eb4ad683'
+
+
+def predecessor_build_input(context: Path, commit: str) -> str | None:
+    """Preload the original v2.1.0 distfile without editing the tagged checkout."""
+    if commit != V210_COMMIT:
+        return None
+    original = (context / 'Dockerfile').read_bytes()
+    if sha(original) != V210_DOCKERFILE_SHA256:
+        raise ValueError('Unexpected Dockerfile for the v2.1.0 upgrade source')
+    recipe = (context / 'docker/libmspack/APKBUILD').read_text()
+    archive = 'libmspack-0.12alpha.tar.gz'
+    if f'{MSPACK_SHA256}  {archive}' not in recipe.splitlines():
+        raise ValueError('v2.1.0 libmspack checksum mismatch')
+    # The publisher can time out. BuildKit checks the mirror before abuild
+    # runs the original package checksum, compilation and test steps.
+    anchor = 'COPY docker/ ./\n'
+    cache = (f'ADD --checksum=sha256:{MSPACK_SHA256} '
+             'https://deb.debian.org/debian/pool/main/libm/libmspack/libmspack_0.12.orig.tar.gz '
+             f'/var/cache/distfiles/{archive}\n')
+    return original.decode().replace(anchor, anchor + cache, 1)
+
+
+def build_upgrade_image(image: str, context: Path, *, max_attempts: int = 4,
+                        predecessor_commit: str = '') -> None:
+    recipe = predecessor_build_input(context, predecessor_commit)
+    cmd = ['docker','build','--progress=plain','-t',image]
+    if recipe is not None:
+        cmd.extend(['--file', '-'])
+        print('Preloading the checksum-pinned libmspack archive for v2.1.0', flush=True)
+    cmd.append(str(context))
     if max_attempts < 1:
         raise ValueError('Docker build needs at least one attempt')
     for attempt in range(1, max_attempts + 1):
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        result = subprocess.run(cmd, input=recipe, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors='replace')
         if result.returncode == 0:
             return
@@ -229,9 +260,12 @@ def run_upgrade(root: Path, vendor: str, drivers_dir: Path, artifacts: Path, cfg
             if actual != cfg['commit_sha']:
                 raise AssertionError('Previous release tag no longer points to pinned immutable commit')
             run(['git','worktree','add','--detach',str(worktree),actual],cwd=root)
-            build_upgrade_image(prior_image, worktree)
+            print(f"Building the verified predecessor {cfg['release_tag']}", flush=True)
+            build_upgrade_image(prior_image, worktree, predecessor_commit=actual)
             # The candidate Dockerfile already retries its own Maven downloads.
+            print("Building the candidate image", flush=True)
             build_upgrade_image(next_image, root, max_attempts=1)
+            print(f"Starting the {vendor} upgrade test", flush=True)
             if vendor == 'postgresql':
                 db_password = secrets.token_urlsafe(23)
                 db_user = 'upgrade_user'

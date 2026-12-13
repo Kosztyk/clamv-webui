@@ -33,6 +33,33 @@ def expect_failure(func,label):
     else:raise AssertionError('Unsafe upgrade behavior accepted: '+label)
 
 
+def predecessor_cache_tests():
+    mod = load()
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        assert mod.predecessor_build_input(root, 'a' * 40) is None
+        dockerfile = root / 'Dockerfile'
+        original = 'FROM example\nCOPY docker/ ./\nRUN abuild -F -r\n'
+        dockerfile.write_text(original)
+        recipe = root / 'docker/libmspack/APKBUILD'
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text(f'{mod.MSPACK_SHA256}  libmspack-0.12alpha.tar.gz\n')
+        expect_failure(lambda: mod.predecessor_build_input(root, mod.V210_COMMIT), 'changed v2.1.0 Dockerfile')
+        with patch.object(mod, 'V210_DOCKERFILE_SHA256', mod.sha(original.encode())):
+            with patch.object(mod.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '')) as run:
+                mod.build_upgrade_image('prior', root, predecessor_commit=mod.V210_COMMIT)
+            assert run.call_args.args[0][-3:] == ['--file', '-', str(root)]
+            data = run.call_args.kwargs['input']
+            added = [line for line in data.splitlines(keepends=True) if line.startswith('ADD ')]
+            assert len(added) == 1 and data.replace(added[0], '') == original
+            assert added[0].startswith(f'ADD --checksum=sha256:{mod.MSPACK_SHA256} https://deb.debian.org/')
+            assert added[0].endswith(' /var/cache/distfiles/libmspack-0.12alpha.tar.gz\n')
+            assert dockerfile.read_text() == original
+            recipe.write_text('mismatched checksum\n')
+            expect_failure(lambda: mod.predecessor_build_input(root, mod.V210_COMMIT), 'changed source digest')
+    print('PASS: only the verified prior release gets the pinned source cache')
+
+
 def build_retry_tests():
     mod=load()
     secret='synthetic-repository-password'
@@ -191,6 +218,7 @@ def data_tests():
 
 
 if __name__=='__main__':
+    predecessor_cache_tests()
     build_retry_tests()
     data_tests()
     structural_negative_tests()

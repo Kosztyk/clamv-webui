@@ -197,6 +197,14 @@ jobs:
         run: mvn -B -ntp clean verify
       - name: Verify Maven-filtered app and OpenAPI metadata
         run: python3 scripts/check-versions.py --verify-built
+      - name: Exercise packaged login, recovery, scanner and session checks on loopback
+        if: ${{ matrix.jdk == '21' }}
+        run: |
+          set -euo pipefail
+          jar="target/clamav-web-client-$(python3 scripts/check-versions.py --print-version).jar"
+          for test in configuration-center clamd-timeouts path-privacy session-revocation token-path-scopes bounded-limiters; do
+            python3 "tools/verify-$test.py" --jar "$jar"
+          done
       - name: Upload Surefire/Failsafe and JaCoCo coverage reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
