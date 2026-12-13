@@ -14,6 +14,11 @@ lockout, scan rate limiting, audit IP addresses and HTTPS requirements. Direct
 GUI setup remains available with its existing explicit HTTP confirmation.
 Bearer tokens and legacy Basic authentication continue to require HTTPS.
 
+With Spring Boot 4.2, keep using `SERVER_FORWARD_HEADERS_STRATEGY` for this
+application. Leave `SERVER_REQUEST_HEADER_FORWARDED_STRATEGY` unset. The
+application already defines the former property and Spring Boot rejects
+configuring both strategies together.
+
 ## Enable a TLS-terminating proxy explicitly
 
 Use Tomcat's native `RemoteIpValve` and allowlist only the actual proxy socket

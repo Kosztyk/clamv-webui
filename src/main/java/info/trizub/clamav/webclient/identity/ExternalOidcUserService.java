@@ -12,9 +12,17 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 public class ExternalOidcUserService implements OAuth2UserService<OidcUserRequest, OidcUser> {
   private final ExternalIdentityMapper mapper;
   private final IdentityProperties.Oidc config;
-  private final OidcUserService delegate = new OidcUserService();
+  private final OAuth2UserService<OidcUserRequest, OidcUser> delegate;
 
   public ExternalOidcUserService(ExternalIdentityMapper mapper, IdentityProperties properties) {
+    this(mapper, properties, new OidcUserService());
+  }
+
+  ExternalOidcUserService(
+      ExternalIdentityMapper mapper,
+      IdentityProperties properties,
+      OAuth2UserService<OidcUserRequest, OidcUser> delegate) {
+    this.delegate = delegate;
     this.mapper = mapper;
     this.config = properties.getOidc();
   }
@@ -24,16 +32,22 @@ public class ExternalOidcUserService implements OAuth2UserService<OidcUserReques
     if (!config.isEnabled()) throw denied("OIDC sign-in disabled");
     OidcUser user =
         delegate.loadUser(request); // Spring validates signature, nonce, audience and token claims.
-    String issuer = user.getIssuer() == null ? "" : user.getIssuer().toString();
-    if (config.getIssuer().isBlank() || !issuer.equals(config.getIssuer())) {
+    if (user == null) throw denied("OIDC user is missing");
+    String issuer = Objects.toString(user.getIssuer(), "");
+    if (!matchesIssuer(config.getIssuer(), issuer)) {
       throw denied("OIDC issuer is not explicitly trusted");
     }
     String subject = user.getSubject();
+    if (subject == null || subject.isBlank()) throw denied("OIDC subject is missing");
     Collection<String> groups = extractGroups(user.getClaims(), config.getGroupsClaim());
     var identity = mapper.map(ExternalIdentityMapper.Source.OIDC, issuer, subject, groups);
     if (identity.authorities().isEmpty())
       throw denied("No application role assigned by OIDC groups");
     return new ExternalOidcUser(user, identity);
+  }
+
+  static boolean matchesIssuer(String expected, String actual) {
+    return expected != null && !expected.isBlank() && expected.equals(actual);
   }
 
   static Collection<String> extractGroups(Map<String, Object> claims, String path) {
