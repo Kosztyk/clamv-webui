@@ -9,7 +9,10 @@ The entries below describe released source when a dated version heading is prese
 
 ## [Unreleased]
 
-_No unreleased user-visible changes yet._
+### Verification
+
+- Packaged-JAR tests now select the same direct HTTP option as the setup page in their isolated loopback fixtures. Java 21 CI exercises login, recovery, scanner timeouts, path privacy, token scope, session revocation and rate limits.
+- Upgrade tests preload the v2.1.0 libmspack source from a mirror and verify it against the original SHA-256 to avoid intermittent upstream download failures. The previous application source stays unchanged.
 
 ## [2.1.1] - 2026-12-13
 

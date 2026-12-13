@@ -93,6 +93,8 @@ def create(admin, username, role='VIEWER'):
 
 def start(jar, folder, extra=()):
     app = runtime.Application(jar, folder, forwarded=False, extra=[
+        # This isolated fixture signs in over loopback HTTP.
+        '--server.servlet.session.cookie.secure=false',
         '--spring.datasource.url=jdbc:h2:file:./data/session-acceptance;MODE=PostgreSQL;DB_CLOSE_DELAY=0',
         '--clamav.service.host=127.0.0.1', '--clamav.service.port=9', *extra])
     app.wait('/login')

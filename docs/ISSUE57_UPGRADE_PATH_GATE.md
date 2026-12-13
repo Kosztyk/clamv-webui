@@ -4,6 +4,8 @@
 
 The upgrade job selects the newest eligible published predecessor. For 2.1.1, the v2.1.0 predecessor and candidate both use Flyway V12. Even without a new migration, the job exercises the same persisted records and encryption keys after the application upgrade.
 
+When building the exact v2.1.0 predecessor, the test preloads the libmspack source archive from the Debian mirror. The original host can time out. The test checks the historical Dockerfile hash and package checksum before passing the cache instruction to Docker on standard input. BuildKit verifies the archive SHA-256 and Alpine runs the original package checks. The tagged checkout stays unchanged. All other versions use their own Dockerfiles directly.
+
 The frozen fixture in `config/upgrade-baseline.json` came from `v2.1beta1` at commit `d06ea6a8ea4d2fd6c89fea1c4be7f55707c77eb3`. It independently tests the older V4 to V12 migration path.
 
 No production credentials, addresses, database dumps or SQL exports are included in the repository. The versioned `src/test/resources/upgrade-fixtures/v2.1beta1/seed.sql.template` creates only synthetic historical records, with runtime-injected random API bearer-token hashes and properly authenticated AES-GCM ciphertext for LDAP/OIDC; the paired frozen V1/V3/V4 H2 SQL files are predecessor-era schema fixtures. Plaintext secrets and actual populated databases remain in a temporary CI runner directory and are never uploaded as artifacts.
