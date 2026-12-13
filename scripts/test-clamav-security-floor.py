@@ -6,7 +6,7 @@ import json
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER_VERSION = "1.5.5"
 SOURCE_SHA256 = "3f93bf28b193677d09427a19602bf07af30629edbce93fd7f92b92a64e75c027"
-SCANNER_DIGEST = "sha256:64e30c0bf976198024deb3dc6d5cfe2485fb969c0f73549ba0fdb364b9469614"
+SCANNER_DIGEST = "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
 SCANNER_IMAGE = f"clamav/clamav:{SCANNER_VERSION}@{SCANNER_DIGEST}"
 
 checks = 0
@@ -43,7 +43,7 @@ pin = json.loads((ROOT / "docs/security/clamd-image-pin.json").read_text())
 check(pin["image"] == SCANNER_IMAGE and pin["tag"] == SCANNER_VERSION and pin["digest"] == SCANNER_DIGEST,
       f"default ClamD service pin is the verified official {SCANNER_VERSION} index")
 check(pin.get("platforms") == [{"architecture": "amd64", "os": "linux"}],
-      "scanner pin documents only the runtime platform verified on Docker Hub")
+      "scanner pin documents only the platform verified by the Docker smoke job")
 
 for rel in [
     "Dockerfile.clamd", ".env.example", "docker-compose.yml",
