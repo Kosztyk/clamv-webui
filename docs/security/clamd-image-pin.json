@@ -1,14 +1,15 @@
 {
-  "image": "clamav/clamav:1.4.7@sha256:b7357e2c1c59480628839df301b0d27923561389b36cf341911e1dd9e02cdd05",
-  "tag": "1.4.7",
-  "digest": "sha256:b7357e2c1c59480628839df301b0d27923561389b36cf341911e1dd9e02cdd05",
+  "image": "clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56",
+  "tag": "1.5.5",
+  "digest": "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56",
   "platforms": [
     {
       "architecture": "amd64",
       "os": "linux"
     }
   ],
-  "source": "https://registry-1.docker.io/v2/clamav/clamav/manifests/1.4.7",
-  "verified_date": "2026-11-20",
-  "image_source": "https://docs.clamav.net/manual/Installing/Docker.html"
+  "source": "https://registry-1.docker.io/v2/clamav/clamav/manifests/sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56",
+  "verified_date": "2026-12-13",
+  "image_source": "https://docs.clamav.net/manual/Installing/Docker.html",
+  "docker_hub": "https://hub.docker.com/r/clamav/clamav/tags?name=1.5.5"
 }

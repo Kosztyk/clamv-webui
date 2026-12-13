@@ -39,6 +39,47 @@ def run(cmd: list[str], *, cwd: Path | None = None, input: str | None = None) ->
     return result.stdout.strip()
 
 
+def maven_transfer_status(output: str) -> str | None:
+    # Keep the HTTP response and Maven transfer failure on the same error line.
+    # A test endpoint, an unrelated registry error or a download warning must
+    # never turn a failed compilation or test run into a retry.
+    if re.search(r'compilation (?:error|failure)|there are test failures|(?:failures|errors):\s*[1-9]', output, re.I):
+        return None
+    match = re.search(
+        r'\[(?:ERROR|FATAL)\].*?(?:could not transfer (?:artifact|metadata)|transfer failed for\s+https?://repo(?:1)?\.maven\.)'
+        r'.*?\b(?:status(?: code)?\s*[:=]?\s*|HTTP(?:/\d(?:\.\d)?)?\s+)(429|5\d\d)\b',
+        output, re.I)
+    return match.group(1) if match else None
+
+
+def build_upgrade_image(image: str, context: Path, *, max_attempts: int = 4) -> None:
+    cmd = ['docker','build','--progress=plain','-t',image,str(context)]
+    if max_attempts < 1:
+        raise ValueError('Docker build needs at least one attempt')
+    for attempt in range(1, max_attempts + 1):
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors='replace')
+        if result.returncode == 0:
+            return
+        # Inspect the full build output, not just BuildKit's final summary.
+        # Repository URLs and command lines can contain credentials.
+        status = maven_transfer_status(result.stdout)
+        if status is None or attempt == max_attempts:
+            reason = f'Maven transfer HTTP {status}' if status else 'no retryable Maven transfer error'
+            # BuildKit's final summary can repeat the whole RUN command and
+            # obscure the cause. Report only known package names and errors.
+            failure = re.search(
+                r'>>> ERROR: (libmspack|libxml2|libfontenc|fontconfig|clamav): fetch failed\b',
+                result.stdout)
+            if failure:
+                reason = f'{failure[1]} source download failed'
+            raise RuntimeError(f'Docker build failed on attempt {attempt} (exit={result.returncode}, {reason})')
+        delay = (60 if status == "429" else 30) * 2**(attempt-1) + secrets.randbelow(15)
+        print(f'Maven transfer HTTP {status}. Retrying Docker build in {delay}s '
+              f'(attempt {attempt+1}/{max_attempts}).', flush=True)
+        time.sleep(delay)
+
+
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -188,8 +229,9 @@ def run_upgrade(root: Path, vendor: str, drivers_dir: Path, artifacts: Path, cfg
             if actual != cfg['commit_sha']:
                 raise AssertionError('Previous release tag no longer points to pinned immutable commit')
             run(['git','worktree','add','--detach',str(worktree),actual],cwd=root)
-            run(['docker','build','--progress=plain','-t',prior_image,str(worktree)])
-            run(['docker','build','--progress=plain','-t',next_image,str(root)])
+            build_upgrade_image(prior_image, worktree)
+            # The candidate Dockerfile already retries its own Maven downloads.
+            build_upgrade_image(next_image, root, max_attempts=1)
             if vendor == 'postgresql':
                 db_password = secrets.token_urlsafe(23)
                 db_user = 'upgrade_user'

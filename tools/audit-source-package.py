@@ -104,7 +104,11 @@ def main():
                     or parts[-1] in RUNTIME_NAMES
                     or (parts[-1].startswith('.env.') and parts[-1] != '.env.example')):
                 failures.append((name,'runtime state or secret filename'))
-            if parts[-1].lower().endswith(('.key','.pem','.p12','.pfx','.jks','.crt')):
+            # Git ignores local copies, but forced additions and ZIPs bypass ignore rules.
+            filename=parts[-1].lower()
+            if filename.endswith(('.log','.bak')) or '.yml.before-' in filename or '.yaml.before-' in filename:
+                failures.append((name,'deployment backup or log'))
+            if filename.endswith(('.key','.pem','.p12','.pfx','.jks','.crt')):
                 failures.append((name,'runtime key/certificate/truststore'))
             private_evidence=private_ipv4_evidence(name,data)
             if private_evidence:failures.append((name,private_evidence))

@@ -37,7 +37,8 @@ def main():
             command += ['-f', str(ROOT / f)]
         return json.loads(subprocess.check_output(command + ['config', '--format', 'json'], cwd=ROOT, env=env))
 
-    pin = json.loads((ROOT / 'docs/security/clamd-image-pin.json').read_text())['image']
+    manifest = json.loads((ROOT / 'docs/security/clamd-image-pin.json').read_text())
+    pin = manifest['image']
     check(bool(re.fullmatch(r'clamav/clamav:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}', pin)), 'Scanner image has a fixed version and digest')
     cases = [
         ('root', ('docker-compose.yml',), False),
@@ -53,7 +54,7 @@ def main():
         if shared:
             build=scanner.get('build',{})
             source=(ROOT/'Dockerfile.clamd').read_text()
-            check(scanner['image']=='clamav-server:1.4.7-uid10001-local'
+            check(scanner['image']=='clamav-server:1.5.5-uid10001-local'
                   and (build.get('dockerfile')=='Dockerfile.clamd' or build.get('dockerfile_inline','').replace('$$','$')==source)
                   and build.get('context')==str((ROOT/files[0]).parent)
                   and 'FROM '+pin in source, name + ': UID-aligned scanner derives from the pinned official image')
@@ -85,6 +86,9 @@ def main():
         check(bool(scanner_id), 'Live ClamD container exists')
         if args.compose != 'docker':
             parser.error('runtime checks also require the docker CLI')
+        version = run('exec', '-T', 'clamav-server', 'clamd', '--version')
+        check(version.split('/', 1)[0].strip() == 'ClamAV ' + manifest['tag'],
+              'Live ClamD version matches the pinned scanner release ' + manifest['tag'])
         container = json.loads(subprocess.check_output(['docker', 'inspect', scanner_id], text=True))[0]
         check(not any(container['HostConfig'].get('PortBindings', {}).values()), 'Live ClamD has no host port bindings')
         mounts = container['Mounts']

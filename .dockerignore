@@ -20,7 +20,10 @@ data
 
 # Local-only files
 .env
-*.log
+**/*.log
+**/*.bak
+**/*.yml.before-*
+**/*.yaml.before-*
 
 # Exclude runtime configuration and secrets
 conf/

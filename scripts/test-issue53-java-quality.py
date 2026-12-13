@@ -2,6 +2,7 @@
 """Issue #53 adversarial offline checks: coverage and new static debt cannot be hidden."""
 from __future__ import annotations
 import importlib.util
+import re
 from pathlib import Path
 import tempfile
 from collections import Counter
@@ -68,12 +69,19 @@ def main():
         # Subsequent PRs have ci-quality already present on their base branch.
         # Replacing old scanner versions is mandatory: comparing unlike scanner
         # versions makes the "only new findings" gate untrustworthy.
-        stale = merged.replace('<version>3.4.0</version>', '<version>0.0.1</version>')
-        assert stale != merged, 'Expected test to alter the Spotless baseline version'
+        stale = merged
+        for artifact in ('spotless-maven-plugin', 'jacoco-maven-plugin'):
+            pattern = rf'(<artifactId>{artifact}</artifactId>\s*<version>)[^<]+(</version>)'
+            changed, count = re.subn(pattern, r'\g<1>0.0.1\g<2>', stale)
+            assert count == 1 and changed != stale, f'Expected one stale {artifact} version'
+            stale = changed
         refreshed = prepare.inject(pom.read_text(), stale)
         assert refreshed == merged, 'Existing baseline profile was not updated to candidate scanner versions'
         assert refreshed.count('<id>ci-quality</id>') == 1, 'Duplicate quality profile injected'
-        print('PASS: post-issue53 baseline with an existing ci-quality profile is refreshed in place')
+        jacoco = re.search(r'<plugin>\s*<groupId>org\.jacoco</groupId>.*?</plugin>', stale, re.S).group()
+        twice = stale.replace(jacoco, jacoco + jacoco, 1)
+        should_fail(lambda: prepare.inject(pom.read_text(), twice), 'Duplicate JaCoCo plugins rejected')
+        print('PASS: existing ci-quality and JaCoCo configuration refreshed from the candidate')
         duplicate = stale.replace('</profiles>', prepare.RE.search(pom.read_text()).group(1)+'\n</profiles>', 1)
         should_fail(lambda: prepare.inject(pom.read_text(),duplicate), 'Duplicate ci-quality baseline profiles rejected')
     print('Issue #53 negative quality policy tests passed')

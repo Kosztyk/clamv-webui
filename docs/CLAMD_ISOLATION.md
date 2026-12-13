@@ -8,11 +8,11 @@ The default Compose services keep ClamD on the Compose network. The Web UI conne
 |---|---|---|
 | `./conf` | Read/write | Not mounted |
 | `./data` (H2, bootstrap password, quarantine) | Read/write | Not mounted |
-| `./data/uploads` | Read/write through `./data` | Read-only at `/app/data/uploads` |
-| `clamav-signatures` | Not mounted | Read/write at `/var/lib/clamav` |
+| `./data/uploads` (shared-path override only) | Read/write through `./data` | Read-only at `/app/data/uploads` |
+| `clamav-signatures` (standalone example) | Not mounted | Read/write at `/var/lib/clamav` |
 | Optional `./scandir` | Read-only | Read-only at the same `/scandir` path |
 
-`CLAMAV_UPLOAD_DIR=/app/data/uploads` explicitly matches the native scan path in both containers. Upload path scanning stays enabled in the root Compose, with INSTREAM fallback disabled. ClamdTop can therefore continue to show native uploaded-file paths. The standalone INSTREAM example shares no application storage; its optional shared-path override uses the same narrowed upload mount.
+Root Compose and the standalone H2 example both use INSTREAM by default, with no shared upload mount. The [shared-path override](../examples/compose/shared-paths.override.yaml) sets `CLAMAV_UPLOAD_DIR=/app/data/uploads`, enables native path scanning and disables INSTREAM fallback. ClamdTop can then show uploaded-file paths.
 
 The scanner must never receive `./data:/app/data`, a parent of the private state, or `./conf`. A read-only whole-data mount still reveals password hashes and bootstrap credentials. Read-only alone is not sufficient isolation.
 
@@ -22,7 +22,7 @@ Prepare the upload directory before starting the narrowed bind mount:
 sudo install -d -o 10001 -g 10001 -m 0700 data/uploads
 ```
 
-The default mount uses `bind.create_host_path: false` so a missing path fails clearly rather than being silently created with root ownership. Existing uploads remain subject to the configured retention; see [upload lifecycle and migration](UPLOAD_RETENTION.md). The optional deployment helper also prepares the upload directory before starting a fresh bundled scanner. Files in that directory must be readable by ClamD; new uploads use private `0700` directories and `0600` files; the native scanner build maps its `clamav` account to the matching UID/GID 10001. Retain all existing database settings, encryption keys and conf/data volumes when updating.
+The shared-path mount uses `bind.create_host_path: false` so a missing path fails clearly rather than being silently created with root ownership. Existing uploads remain subject to the configured retention; see [upload lifecycle and migration](UPLOAD_RETENTION.md). The optional deployment helper also prepares the upload directory before starting a fresh bundled scanner. Files in that directory must be readable by ClamD; new uploads use private `0700` directories and `0600` files; the native scanner build maps its `clamav` account to the matching UID/GID 10001. Retain all existing database settings, encryption keys and conf/data volumes when updating.
 
 ## Update an existing bundled scanner
 
@@ -61,12 +61,12 @@ It publishes `127.0.0.1:3310:3310`. This limits network reachability and does no
 The native-path scanner is now a local UID-aligned build from `Dockerfile.clamd`, with its official base pinned to:
 
 ```text
-clamav/clamav:1.4.7@sha256:b7357e2c1c59480628839df301b0d27923561389b36cf341911e1dd9e02cdd05
+clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
 ```
 
-The digest was verified against the upstream Docker registry manifest. This Alpine image manifest contains `linux/amd64`; select and verify a suitable upstream image for other architectures. The upstream Debian image is multi-architecture, but is a separate image choice rather than an implicit platform substitution. Pin metadata is in `docs/security/clamd-image-pin.json`.
+The [pin manifest](security/clamd-image-pin.json) records the immutable registry digest and links to the Docker Hub tag. CI builds the pinned image on Linux amd64 and checks the live scanner version. Check the target platform separately before deploying on another architecture. Existing `CLAMAV_BASE_IMAGE` values in `.env` override the root Compose default.
 
-The standalone INSTREAM example uses that official image directly. The root/native setup derives `clamav-server:1.4.7-uid10001-local` from the pinned base, changing only the scanner account IDs and signature/log ownership. Rebuild both services when upgrading to private uploads. A digest fixes the upstream base image. FreshClam still updates signature databases in the independent volume during production operation. Review and refresh the image pin when applying upstream engine or base-image security updates.
+The INSTREAM configurations use the official image directly. The shared-path override derives `clamav-server:1.5.5-uid10001-local` from the pinned base, changing only the scanner account IDs and signature/log ownership. Rebuild both services when upgrading to private uploads. A digest fixes the upstream base image. FreshClam still updates signatures independently of the engine image. Review and refresh the image pin when applying upstream engine or base-image security updates.
 
 `CLAMAV_REST_URL` is optional and blank by default. Set it only for an existing separate REST scanner reachable from the Web UI container, with `CLAMAV_REST_API_KEY` when required. It is unrelated to the internal ClamD TCP connection. No private author's LAN URL is preconfigured.
 
@@ -80,9 +80,9 @@ python3 scripts/test-clamd-compose-isolation.py --runtime
 
 The Compose checks use Docker Compose's own rendered JSON, including root/standalone and shared-path override combinations. They check host port exposure, narrow read-only upload mounts, the application upload path, the digest pin, optional REST settings and the explicit loopback override.
 
-The runtime check is intended for the fresh H2 CI deployment after the smoke test: it confirms that the Web UI's actual H2 file and bootstrap password exist, that the live scanner cannot read either, that its mount is read-only and that it has no host port bindings. Do not run this CI setup against a production deployment with a different database layout.
+Run `--runtime` on a disposable INSTREAM stack or `--runtime-native` on a disposable stack with the shared-path override. Both require a fresh H2 installation with a bootstrap password. They confirm that the scanner cannot read private Web UI files and has no published host port. Native mode also verifies the read-only upload mount and scanner UID.
 
-The `docker-smoke` job in `.github/workflows/ci.yml` builds the image, checks Compose isolation statically, starts a disposable root Compose stack, and runs the EICAR smoke. The optional `--runtime` isolation check requires the shared-path deployment layout and is **not run** against the default INSTREAM-only CI Compose stack. CI does not override the production FreshClam configuration. The EICAR test reads the API `signatures` field and discovers the published Web UI port automatically.
+The `docker-smoke` job in `.github/workflows/ci.yml` builds the image, checks Compose isolation, and starts a disposable root Compose stack with the shared-path override. CI scans EICAR and a clean upload, then checks isolation with `--runtime-native`.
 
 For hosts without Docker, `scripts/test-eicar-native.py` can run the same EICAR shell smoke against a real native ClamD and executable JAR. That verifies native scan execution with fallback disabled. With `--isolate` and bubblewrap, it also runs Web UI and ClamD in separate restricted Linux filesystems with the Compose-style mounts, verifies ClamD cannot scan the actual Web UI H2/bootstrap files, and verifies the upload mount rejects writes. These checks are explicitly not a Docker image/network test. See `docs/security/clamd-isolation-validation.json` for the checks actually executed and their limits.
 

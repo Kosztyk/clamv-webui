@@ -176,7 +176,7 @@ services:
     restart: unless-stopped
 
   clamav-server:
-    image: clamav/clamav:1.4.7@sha256:b7357e2c1c59480628839df301b0d27923561389b36cf341911e1dd9e02cdd05
+    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
     container_name: clamav-server
     volumes:
       - clamav-signatures:/var/lib/clamav
@@ -313,7 +313,7 @@ services:
       - ./data:/app/data
       - ./scandir:/scandir:ro
   clamav-server:
-    image: clamav-server:1.4.7-uid10001-local
+    image: clamav-server:1.5.5-uid10001-local
     pull_policy: build
     build:
       context: .
@@ -354,7 +354,7 @@ docker build --pull -t clamav-web-client:2.1.0-local .
 docker scout cves local://clamav-web-client:2.1.0-local
 ```
 
-The Dockerfile builds the application using Maven/Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
+The Dockerfile builds the application using Maven 3.10.0 and JDK 26 targeting Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
 
 ```yaml
 services:
