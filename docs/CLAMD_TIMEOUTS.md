@@ -37,6 +37,8 @@ The shared protocol implementation uses nonblocking channels and selectors with 
 
 TCP now uses the same framing/parser as Unix sockets: NUL-framed commands, network-byte-order INSTREAM chunks, all MULTISCAN records and STATS termination at END. TCP retains the endpoint's configured UNIX/Windows path conversion. Native upload path scans also use this client, replacing their separate raw-socket reader. The application uses the platform and scan result types from `xyz.capybara:clamav-client` 2.3.0. Its own socket client enforces the deadlines above on both transports. Stream size errors and malformed verdicts fail the scan. A clean response needs a nonempty target followed by `: OK` and a detection needs a nonempty signature.
 
+Each INSTREAM and MULTISCAN verdict must end with a NUL byte. If the connection closes during a record, the client reports an incomplete scan even when a previous record was complete or the final bytes spell `OK`.
+
 ## Visible failures and practical limits
 
 | Surface | Unreachable or silent daemon |

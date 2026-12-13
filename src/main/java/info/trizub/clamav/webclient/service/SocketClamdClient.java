@@ -101,8 +101,7 @@ abstract class SocketClamdClient implements ClamdClient {
         }
         write(channel, ByteBuffer.allocate(4), totalDeadline);
       }
-      return read(
-          channel, totalDeadline, command.equals("STATS"), command.startsWith("MULTISCAN "));
+      return read(channel, totalDeadline, command, scan);
     }
   }
 
@@ -116,8 +115,11 @@ abstract class SocketClamdClient implements ClamdClient {
     }
   }
 
-  private static String read(WireConnection channel, long deadline, boolean stats, boolean multi)
+  private static String read(WireConnection channel, long deadline, String command, boolean scan)
       throws IOException {
+    boolean stats = command.equals("STATS");
+    boolean multi = command.startsWith("MULTISCAN ");
+    boolean terminated = false;
     ByteArrayOutputStream output = new ByteArrayOutputStream();
     ByteBuffer bytes = ByteBuffer.allocate(8192);
     int recordLength = 0;
@@ -125,7 +127,11 @@ abstract class SocketClamdClient implements ClamdClient {
     while (true) {
       checkDeadline(deadline);
       int count = channel.read(bytes);
-      if (count < 0) break;
+      if (count < 0) {
+        // MULTISCAN ends at EOF, but every verdict must have its own NUL terminator.
+        if (scan && !terminated) throw new EOFException("Incomplete ClamD scan response.");
+        break;
+      }
       if (count == 0) {
         channel.await(SelectionKey.OP_READ, deadline);
         continue;
@@ -134,7 +140,8 @@ abstract class SocketClamdClient implements ClamdClient {
       boolean end = false;
       while (bytes.hasRemaining()) {
         int value = bytes.get() & 255;
-        if (value == 0) {
+        terminated = value == 0;
+        if (terminated) {
           if (!stats && !multi) {
             end = true;
             break;
