@@ -10,6 +10,18 @@ subpackages="$pkgname-dev"
 source="${url}libmspack-0.12alpha.tar.gz"
 builddir="$srcdir/libmspack-0.12alpha"
 
+fetch() {
+    # The Debian archive contains the unchanged upstream tarball. Seed the
+    # abuild cache with the original name and always run its digest check.
+    if [ -z "${DISTFILES_MIRROR:-}" ]; then
+        mkdir -p "$SRCDEST" || return 1
+        uri_fetch "${source##*/}::https://deb.debian.org/debian/pool/main/libm/libmspack/libmspack_0.12.orig.tar.gz" ||
+            DISTFILES_MIRROR=https://distcache.freebsd.org/ports-distfiles
+    fi
+    # Preserve user mirrors, the publisher fallback and checksum enforcement.
+    default_fetch
+}
+
 prepare() {
     default_prepare
     # Alpine's pkgconf provider requires the underscore in the version suffix.

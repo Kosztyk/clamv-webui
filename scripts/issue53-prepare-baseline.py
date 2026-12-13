@@ -34,13 +34,21 @@ def inject(current: str, old: str) -> str:
         updated = old.replace('</profiles>', found.group(1)+'\n</profiles>', 1)
     # The base may predate JaCoCo. Instrument its tests with the same version
     # as the candidate, in the temporary detached worktree only.
-    plugin_pattern=re.compile(r'(?s)<plugin>\s*<groupId>org\.jacoco</groupId>.*?</plugin>')
+    plugin_pattern = re.compile(
+        r'(?s)<plugin>\s*<groupId>org\.jacoco</groupId>\s*'
+        r'<artifactId>jacoco-maven-plugin</artifactId>.*?</plugin>')
     plugin=plugin_pattern.search(current)
     if plugin is None:raise ValueError('Candidate POM is missing JaCoCo instrumentation')
     # Match only the top-level Maven build. Old POMs put <resources> before
     # <plugins>; searching for '<build><plugins>' would match a nested profile.
     project, profiles, rest = updated.partition('<profiles>')
-    if not plugin_pattern.search(project):
+    existing_jacoco = list(plugin_pattern.finditer(project))
+    if len(existing_jacoco) > 1:
+        raise ValueError('Baseline POM contains duplicate JaCoCo plugins')
+    if existing_jacoco:
+        match = existing_jacoco[0]
+        updated = project[:match.start()] + plugin.group(0) + project[match.end():] + profiles + rest
+    else:
         build = re.search(r'(?s)<build>.*?<plugins>', project)
         if build:
             project = project[:build.end()] + '\n' + plugin.group(0) + project[build.end():]

@@ -7,7 +7,7 @@ the MCP/`clamctl` configuration. See [proxy TLS setup](REVERSE_PROXY_TLS.md)
 for the settings and `403 tls_required` troubleshooting.
 
 The official MCP server is included in `clamctl` v2.1.0. It bridges the Web UI's
-`/api/v1` REST API using the official Go MCP SDK, pinned to v1.8.0. No Python,
+`/api/v1` REST API using the official Go MCP SDK, pinned to v1.9.1. No Python,
 Node.js, Go installation or additional runtime is needed to run the distributed
 binary. Deploy the updated Web UI server to obtain the new job diagnostics and
 normalized database timestamp.
@@ -216,8 +216,8 @@ MCP URL is distinct from the upstream Web UI REST URL.
 
 ## Build and validate
 
-Building requires Go 1.25+; the release builder uses Go 1.26.11. Dependencies are
-pinned in `cli/go.mod` and `cli/go.sum`; third-party notices and license texts are
+The module requires Go 1.25+ and selects Go 1.26.12 for builds. Dependencies are
+pinned in `cli/go.mod` and `cli/go.sum`. Third-party notices and license texts are
 under `cli/THIRD_PARTY_NOTICES.md` and `cli/third_party/licenses`.
 
 ```bash
@@ -240,7 +240,7 @@ See `docs/MCP_VALIDATION.md` for recorded checks and deployment limits.
 
 Reference documentation used for the protocol and examples:
 
-- [Official Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk/tree/v1.8.0).
+- [Official Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk/tree/v1.9.1).
 - [MCP transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
 - [Local client configuration](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
 - [Cursor MCP configuration](https://cursor.com/docs/mcp).

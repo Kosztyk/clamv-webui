@@ -6,7 +6,7 @@ url="https://www.clamav.net/"
 arch="all"
 license="GPL-2.0-only"
 makedepends="bzip2-dev cargo cmake curl-dev json-c-dev libmspack-dev>=0.12_alpha-r0 libxml2-dev>=2.15.4-r0
-    linux-headers musl-fts-dev ncurses-dev openssl-dev>=3.5.9-r1 pcre2-dev python3 samurai zlib-dev"
+    linux-headers musl-fts-dev ncurses-dev openssl-dev>=3.5.10-r0 pcre2-dev python3 samurai zlib-dev"
 subpackages="$pkgname-libs"
 source="https://github.com/Cisco-Talos/clamav/releases/download/clamav-$pkgver/clamav-$pkgver.tar.gz"
 

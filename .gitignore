@@ -10,6 +10,12 @@ data/
 *.trace.db
 *.lock.db
 
+# Local server logs, editor backups and deployment snapshots
+*.log
+*.bak
+*.yml.before-*
+*.yaml.before-*
+
 # Runtime configuration is always local and may contain credentials.
 # Keep ONLY the credential-free template in source control.
 /conf/*

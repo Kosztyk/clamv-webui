@@ -2,8 +2,10 @@
 """Offline adversarial regression tests for the real previous-release upgrade gate."""
 from __future__ import annotations
 import base64
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 from pathlib import Path
 import secrets
@@ -11,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest.mock import call, patch
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -28,6 +31,57 @@ def expect_failure(func,label):
     except (AssertionError,ValueError,Exception):
         print('PASS: blocked '+label)
     else:raise AssertionError('Unsafe upgrade behavior accepted: '+label)
+
+
+def build_retry_tests():
+    mod=load()
+    secret='synthetic-repository-password'
+    transfer=('#12 31.72 [ERROR] Non-resolvable parent POM for example:app:1: '
+              'Could not transfer artifact example:parent:pom:1 from/to central '
+              f'(https://user:{secret}@repo.maven.apache.org/maven2): status code: 429, '
+              'reason phrase: Too Many Requests (429)\n' + 'BuildKit summary\n'*80)
+    def exercise(failures, success, delays):
+        results=[subprocess.CompletedProcess([],1,log) for log in failures]
+        if success:
+            results.append(subprocess.CompletedProcess([],0,''))
+        output=io.StringIO()
+        with patch.object(mod.subprocess,'run',side_effect=results) as run, \
+                patch.object(mod.time,'sleep') as sleep, patch.object(mod.secrets,'randbelow',return_value=0), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            try:
+                mod.build_upgrade_image('fixture:old',Path('fixture'))
+            except RuntimeError as error:
+                assert not success and secret not in str(error)
+            else:
+                assert success, 'Failed Docker build was accepted'
+            assert secret not in output.getvalue()
+            assert sleep.call_args_list==[call(delay) for delay in delays]
+            assert run.call_count==len(results)
+            for invocation in run.call_args_list:
+                assert invocation.args[0]==['docker','build','--progress=plain','-t','fixture:old','fixture']
+                assert invocation.kwargs['stderr']==subprocess.STDOUT
+
+    exercise([],True,[])
+    exercise([transfer,transfer.replace('429','503')],True,[60,60])
+    exercise([transfer]*4,False,[60,120,240])
+    exercise([transfer,'[ERROR] COMPILATION ERROR'],False,[60])
+    for failure in (transfer.replace('429','404'),transfer.replace('[ERROR]','[WARNING]'),
+                    'failed to fetch docker image: status code: 429',
+                    '[ERROR] API test expected HTTP 200 but received HTTP 503',
+                    transfer+'[ERROR] Compilation failure: cannot find symbol',
+                    transfer+'[ERROR] There are test failures.',
+                    transfer+'[ERROR] Tests run: 3, Failures: 0, Errors: 1'):
+        exercise([failure],False,[])
+    failure = f'>>> ERROR: libmspack: fetch failed\n{secret}\n' + 'BuildKit summary\n'*80
+    with patch.object(mod.subprocess, 'run', return_value=subprocess.CompletedProcess([],1,failure)) as run:
+        try:
+            mod.build_upgrade_image('fixture:next', Path('fixture'), max_attempts=1)
+        except RuntimeError as error:
+            assert 'libmspack source download failed' in str(error) and secret not in str(error)
+        else:
+            raise AssertionError('Failed native package fetch was accepted')
+        assert run.call_count == 1
+    print('PASS: bounded Maven transfer retries, redacted errors and blocking compiler/test failures')
 
 
 def structural_negative_tests():
@@ -137,6 +191,7 @@ def data_tests():
 
 
 if __name__=='__main__':
+    build_retry_tests()
     data_tests()
     structural_negative_tests()
     print('PASS: issue #57 upgrade regression and adversarial suite')
