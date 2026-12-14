@@ -3,8 +3,7 @@
 /.github/ @Kosztyk
 /.github/workflows/ @Kosztyk
 /.github/dependabot.yml @Kosztyk
-/RELEASE.md @Kosztyk
-/SECURITY.md @Kosztyk
+/DOCUMENTATION.md @Kosztyk
 /.github/CODEOWNERS @Kosztyk
 /pom.xml @Kosztyk
 /Dockerfile @Kosztyk

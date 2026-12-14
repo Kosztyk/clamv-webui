@@ -9,6 +9,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
+from documentation_sections import documentation_sections
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,10 +71,10 @@ def check() -> None:
     # generated deployment JSON as a clickable artifact. Historical change
     # inventories are intentionally not rewritten.
     import re
+    docs = documentation_sections(ROOT)
     for rel in ('docs/CONFIGURATION_FIELD_AUDIT.md', 'docs/FIELD_VALIDATION.md',
                 'SERVER_DEPLOYMENT.md'):
-        doc = ROOT / rel
-        content = doc.read_text()
+        content = docs[rel]
         assert 'SERVER_PACKAGE_VALIDATION.json' not in content, (
             f'{rel}: historical generated report is not in the ZIP')
         for destination in re.findall(r'\[[^]]+\]\(([^)]+)\)', content):
@@ -81,7 +82,7 @@ def check() -> None:
                 continue
             target = destination.split('#', 1)[0]
             if target:
-                assert (doc.parent / target).exists(), f'{rel}: broken link {destination}'
+                assert (ROOT / target).exists(), f'{rel}: broken link {destination}'
     print('PASS: field-audit, deployment and field-validation documents link only to included files')
 
     scan = (ROOT / 'src/main/java/info/trizub/clamav/webclient/service/ScanExecutionService.java').read_text()

@@ -50,7 +50,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
           res,
           403,
           "tls_required",
-          "Bearer tokens require HTTPS. For TLS termination, explicitly configure native forwarding with an allowlist of trusted proxy addresses; see docs/REVERSE_PROXY_TLS.md.");
+          "Bearer tokens require HTTPS. For TLS termination, explicitly configure native forwarding with an allowlist of trusted proxy addresses; see DOCUMENTATION.md#doc-docs-reverse-proxy-tls.");
       return;
     }
     if (authorization.length() > 512) {

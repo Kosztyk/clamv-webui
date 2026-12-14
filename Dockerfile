@@ -7,6 +7,7 @@ COPY scripts/docker-maven-dependencies.sh /tmp/docker-maven-dependencies.sh
 RUN sh /tmp/docker-maven-dependencies.sh
 COPY src ./src
 COPY dashboards ./dashboards
+COPY DOCUMENTATION.md ./
 RUN mvn -B -q verify
 
 # Build the patched runtime packages and native ClamdTop against the same ABI.

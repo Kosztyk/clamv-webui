@@ -9,7 +9,7 @@ What changes, why, and which issue does this address? (Example: `Fixes #123`.)
 - Database schema/Flyway migration and supported upgrade paths:
 - `/api/v1` contract and `clamctl` compatibility:
 - Authentication, authorization, privacy and network trust changes:
-- Release-note category / `CHANGELOG.md` user-visible entry:
+- Release-note category / [CHANGELOG](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-changelog) user-visible entry:
 
 ## Verification checklist
 
@@ -32,5 +32,5 @@ What changes, why, and which issue does this address? (Example: `Fixes #123`.)
 
 List specific files, failure scenarios, migration considerations, and any
 risk that warrants review by a separate code owner. For vulnerability reports,
-use the private channel linked from `SECURITY.md` rather than including
+use the private channel linked from [security policy](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-security) rather than including
 working exploits or secrets in a public PR.

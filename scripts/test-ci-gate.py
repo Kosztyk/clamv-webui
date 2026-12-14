@@ -42,6 +42,12 @@ def main():
     assert not gate.evaluate(sample_needs(docs))
     print('PASS: docs-only PR passes quickly while all expensive checks are filtered')
 
+    manual = selector.classify(['DOCUMENTATION.md'])
+    assert manual == selector.classify(['src/main/resources/static/js/app.js'])
+    assert not manual['docs_only'] and all(manual[k] for k in ('java', 'docker', 'browser', 'security'))
+    assert not gate.evaluate(sample_needs(manual))
+    print('PASS: packaged sections in DOCUMENTATION.md require application resource checks')
+
     for control in ('.github/workflows/ci.yml', '.github/workflows/release.yml',
                     'scripts/ci-detect-changes.py', 'scripts/ci-evaluate-gate.py'):
         selected = selector.classify([control])

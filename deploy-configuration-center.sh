@@ -21,7 +21,7 @@ Persistent volume permissions do not match application UID/GID 10001:10001.
 After reviewing ownership of these application directories, prepare them with:
   sudo chown -R 10001:10001 conf data
   sudo chmod 700 conf
-Then run this deployment script again. See docs/NON_ROOT_CONTAINER.md.
+Then run this deployment script again. See DOCUMENTATION.md#doc-docs-non-root-container.
 MESSAGE
   exit 1
 fi
@@ -35,5 +35,5 @@ Read its separate recovery credential with:
 After setup, normal administration is at /admin/configuration-center.
 Logs: docker compose -f docker-compose.configuration-center.yaml logs -f --tail=100
 No reverse proxy, DNS name or certificate is required for direct HTTP setup.
-See docs/CONFIGURATION_CENTER.md for deployment and optional HTTPS.
+See DOCUMENTATION.md#doc-docs-configuration-center for deployment and optional HTTPS.
 MESSAGE

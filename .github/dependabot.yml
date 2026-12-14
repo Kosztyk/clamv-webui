@@ -1,6 +1,6 @@
 # Dependabot updates tracked build/workflow references on the default branch.
 # Vendored browser assets are NOT npm dependencies: review
-# src/main/resources/static/js/VENDORED.md and scripts/check-issue45-supply-chain.py.
+# DOCUMENTATION.md#doc-src-main-resources-static-js-vendored and scripts/check-issue45-supply-chain.py.
 version: 2
 updates:
   - package-ecosystem: "maven"

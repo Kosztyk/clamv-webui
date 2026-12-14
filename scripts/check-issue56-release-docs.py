@@ -2,12 +2,16 @@
 """Issue #56: release documentation, security ownership and CI privacy audit wiring."""
 from pathlib import Path
 import argparse
-import re
 import sys
+
+# An extracted source audit rejects bytecode generated inside the package.
+sys.dont_write_bytecode = True
+from documentation_sections import check_document_links, documentation_sections
 
 
 def verify(root):
-    checks = {
+    template_tokens = ('Flyway', 'OpenAPI', 'CI', 'security', 'CHANGELOG')
+    sections_to_check = {
         'Release runbook provides version bump and tag': (
             'RELEASE.md', ('pom.xml', 'git tag -a', 'git push origin', 'main-push', 'gate')),
         'Release runbook documents image evidence and rollback': (
@@ -16,16 +20,21 @@ def verify(root):
             'RELEASE.md', ('release', 'required reviewer', 'draft', 'workflow_dispatch')),
         'Changelog is Keep a Changelog style': (
             'CHANGELOG.md', ('Keep a Changelog', 'Unreleased', 'Security', 'Fixed', 'Changed')),
-        'PR template covers API, migrations and security': (
-            '.github/pull_request_template.md', ('Flyway', 'OpenAPI', 'CI', 'security', 'CHANGELOG')),
+        'PR checklist covers API, migrations and security': (
+            '.github/pull_request_template.md', template_tokens),
         'Security policy uses private reporting': (
             'SECURITY.md', ('advisories/new', 'Private vulnerability reporting', 'Supported releases', 'privately')),
+    }
+    files_to_check = {
+        'GitHub PR template covers API, migrations and security': (
+            '.github/pull_request_template.txt', template_tokens),
         'Codeowners cover the critical paths': (
             '.github/CODEOWNERS', ('@Kosztyk', 'SecurityConfig.java', '/identity/', '/db/migration/', '/.github/workflows/', '/Dockerfile')),
         'GitHub categorized release notes': (
             '.github/release.yml', ('changelog:', 'categories:', 'Security', 'Fixes')),
         'Root README links release/security': (
-            'README.md', ('RELEASE.md', 'CHANGELOG.md', 'SECURITY.md')),
+            'README.md', ('](DOCUMENTATION.md#doc-release)', '](DOCUMENTATION.md#doc-changelog)',
+                          '](DOCUMENTATION.md#doc-security)')),
         'Privacy scanner is active on PRs': (
             '.github/workflows/ci.yml', ('tools/audit-source-package.py', 'scripts/check-issue56-release-docs.py')),
         'Privacy scanner is active before tags': (
@@ -33,16 +42,28 @@ def verify(root):
         'Privacy scan handles source and ZIP': (
             'tools/audit-source-package.py', ('private_ipv4_evidence', 'private_evidence', 'sources(', 'zipfile.ZipFile')),
     }
-    bad=[]
-    for label,(rel,tokens) in checks.items():
-        path=root/rel
-        if not path.is_file():bad.append((label, 'file missing'));continue
-        s=path.read_text(encoding='utf-8')
-        if not all(token in s for token in tokens):bad.append((label,'required procedure/policy absent'))
+    try:
+        sections = documentation_sections(root)
+        check_document_links(root)
+    except (OSError, ValueError) as exc:
+        print(f'FAIL: {exc}', file=sys.stderr)
+        return 1
+    bad = []
+    for label, (rel, tokens) in (sections_to_check | files_to_check).items():
+        if label in sections_to_check:
+            content = sections.get(rel, '')
+        else:
+            path = root / rel
+            if not path.is_file():
+                bad.append((label, 'file missing'))
+                continue
+            content = path.read_text(encoding='utf-8')
+        if not all(token in content for token in tokens):
+            bad.append((label, 'required procedure/policy absent'))
     if bad:
         for label,reason in bad:print(f'FAIL {label}: {reason}',file=sys.stderr)
         return 1
-    print(f'PASS: Issue #56 release/security documentation and CI wiring ({len(checks)} checks)')
+    print(f'PASS: Issue #56 release/security documentation and CI wiring ({len(sections_to_check) + len(files_to_check)} checks)')
     return 0
 
 

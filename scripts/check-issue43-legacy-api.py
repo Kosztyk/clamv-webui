@@ -2,6 +2,8 @@
 """Offline issue #43 contract regression checks (not a Maven/Spring runtime test)."""
 from pathlib import Path
 import re
+from documentation_sections import documentation_sections
+
 root = Path(__file__).resolve().parents[1]
 source = root / 'src/main/java/info/trizub/clamav/webclient'
 api = (source / 'api/ApiController.java').read_text()
@@ -11,7 +13,8 @@ v1 = (source / 'api/v1/ApiV1Controller.java').read_text()
 test = (root / 'src/test/java/info/trizub/clamav/webclient/api/Issue43LegacyApiIntegrationTest.java').read_text()
 readme = (root / 'README.md').read_text()
 openapi = (root / 'src/main/resources/openapi/clamav-v1.yaml').read_text()
-guide = (root / 'docs/COMPLETE_USER_GUIDE.md').read_text()
+docs = documentation_sections(root)
+guide = docs['docs/COMPLETE_USER_GUIDE.md']
 checks = [
     ('shared endpoint lookup class added', 'final class ApiEndpointRules' in rules),
     ('missing endpoint is HTTP 404', 'HttpStatus.NOT_FOUND' in rules),
@@ -43,7 +46,7 @@ checks = [
     ('readme contains migration warning', '2027-12-31' in readme and '/api/v1/scans/uploads' in readme),
     ('openapi mentions deprecation and date', '2027-12-31' in openapi),
     ('complete guide mentions deprecation', '2027-12-31' in guide),
-    ('standalone migration guide exists', (root/'docs/ISSUE43_LEGACY_API_PARITY.md').exists()),
+    ('migration guide included', 'docs/ISSUE43_LEGACY_API_PARITY.md' in docs),
     ('CI regression workflow included', (root/'.github/workflows/ci.yml').exists() and 'mvn -B -ntp clean verify' in (root/'.github/workflows/ci.yml').read_text()),
 ]
 for i, (name, passed) in enumerate(checks, 1):

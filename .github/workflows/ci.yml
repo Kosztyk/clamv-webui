@@ -274,7 +274,7 @@ jobs:
           BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
           set -euo pipefail
-          changed_paths="$(git diff --name-only "$BASE_SHA" HEAD -- pom.xml .mvn mvnw mvnw.cmd src)"
+          changed_paths="$(git diff --name-only "$BASE_SHA" HEAD -- pom.xml .mvn mvnw mvnw.cmd src DOCUMENTATION.md)"
           if [[ -n "$changed_paths" ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else

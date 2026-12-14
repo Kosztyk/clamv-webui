@@ -5,6 +5,8 @@ Complements (never replaces) JUnit/real Flyway integration tests.
 """
 from pathlib import Path
 import re
+from documentation_sections import documentation_sections
+
 root = Path(__file__).resolve().parents[1]
 java = root / 'src/main/java/info/trizub/clamav/webclient'
 
@@ -89,7 +91,7 @@ for test in ('WatcherIncrementalTest.java','WatcherPersistenceTest.java','Quaran
              'QuarantineRetentionSafetyTest.java'):
     assert (root / 'src/test/java/info/trizub/clamav/webclient/service' / test).is_file()
 assert (root / 'src/test/java/info/trizub/clamav/webclient/db/ScanScopeMigrationTest.java').is_file()
-assert (root / 'docs/QUARANTINE_RECOVERY_V10.md').is_file()
+assert 'docs/QUARANTINE_RECOVERY_V10.md' in documentation_sections(root)
 assert 'combinedPartialScanAndQuarantineWarningStillReturnsQuarantineFailure' in (
     root / 'src/test/java/info/trizub/clamav/webclient/api/v1/ApiV1DtoTest.java').read_text()
 print('PASS: ten November 2026 audit regression invariants and 4 Flyway migration families')

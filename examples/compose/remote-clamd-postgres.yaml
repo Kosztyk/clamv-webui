@@ -42,7 +42,7 @@ services:
       CLAMAV_WEBHOOK_QUEUE_CAPACITY: "${CLAMAV_WEBHOOK_QUEUE_CAPACITY:-100}"
       CLAMAV_WEBHOOK_ALLOW_PRIVATE_ADDRESSES: "${CLAMAV_WEBHOOK_ALLOW_PRIVATE_ADDRESSES:-false}"
     volumes:
-      # Prepare bind mounts for UID/GID 10001; see docs/NON_ROOT_CONTAINER.md.
+      # Prepare bind mounts for UID/GID 10001; see DOCUMENTATION.md#doc-docs-non-root-container.
       - ./conf:/app/conf
       - ./data:/app/data
     restart: unless-stopped

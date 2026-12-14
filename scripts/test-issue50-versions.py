@@ -27,7 +27,7 @@ def run() -> None:
     with tempfile.TemporaryDirectory(prefix='issue50-') as temp:
         dst=Path(temp)
         paths=['pom.xml','scripts/check-versions.py','tools/verify-configuration-center.py','docker-compose.yml','docker-compose.configuration-center.yaml','docker-compose.environment.yaml','docker-compose.minimal.yaml','README.md','cli/cmd/clamctl/main.go','cli/tools/build.go',
-               'cli/internal/cli/client.go','cli/README.md','scripts/release-gate.sh','scripts/clamav-release-gate.sh',
+               'cli/internal/cli/client.go','DOCUMENTATION.md','scripts/documentation_sections.py','scripts/release-gate.sh','scripts/clamav-release-gate.sh',
                '.github/workflows/ci.yml','.github/workflows/release.yml',
                'src/main/resources/application.properties', 'src/main/resources/openapi/clamav-v1.yaml',
                'src/main/resources/configuration-center/setup.html',
@@ -66,6 +66,13 @@ def run() -> None:
         cli=dst/'cli/cmd/clamctl/main.go';cli.write_text(cli.read_text().replace('"development"', '"2.0.0"'))
         assert any('cli/cmd' in e for e in checks.inspect(dst))
         cli.write_text((ROOT/'cli/cmd/clamctl/main.go').read_text())
+        docs = dst / 'DOCUMENTATION.md'
+        original = docs.read_text(encoding='utf-8')
+        # A mention elsewhere in the manual cannot establish the CLI version source.
+        misplaced = original.replace('root `pom.xml`', 'stale version') + '\nroot `pom.xml`\n'
+        docs.write_text(misplaced, encoding='utf-8')
+        assert any('cli/README.md' in e for e in checks.inspect(dst))
+        docs.write_text(original, encoding='utf-8')
         readme=dst/'README.md';readme.write_text(readme.read_text().replace('**Application version:** set only in [`pom.xml`]', '**Application version:** 2.0.0'))
         assert any('README.md' in e for e in checks.inspect(dst))
         readme.write_text((ROOT/'README.md').read_text())

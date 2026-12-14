@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from documentation_sections import documentation_sections
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_JQUERY_SHA = "fc9a93dd241f6b045cbff0481cf4e1901becd0e12fb45166a8f17f95823f0b1a"
@@ -46,7 +47,7 @@ def check_actions():
 
 
 def check_vendors():
-    manifest = (ROOT / 'src/main/resources/static/js/VENDORED.md').read_text()
+    manifest = documentation_sections(ROOT)['src/main/resources/static/js/VENDORED.md']
     matched = []
     for line in manifest.splitlines():
         if not line.startswith('|') or line.startswith('|---'):

@@ -6,7 +6,8 @@ useDefault = true
 description = "Public command examples using only known fixture tokens"
 targetRules = ["curl-auth-header"]
 condition = "AND"
-paths = ['''^docs/(?:REVERSE_PROXY_TLS|PHASE4_OPERATIONS|UPDATE_AND_VERIFY|COMPLETE_USER_GUIDE)\.md$''']
+# Include legacy paths for history scans across the consolidation.
+paths = ['''^DOCUMENTATION\.md$''', '''^docs/(?:REVERSE_PROXY_TLS|PHASE4_OPERATIONS|UPDATE_AND_VERIFY|COMPLETE_USER_GUIDE)\.md$''']
 regexTarget = "match"
 regexes = ['''Bearer (?:YOUR_TOKEN|YOUR_PRIVATE_SCRAPE_TOKEN|invalid-diagnostic-token|deliberately-invalid)\b''']
 
