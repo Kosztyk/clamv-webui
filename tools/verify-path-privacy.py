@@ -53,6 +53,8 @@ def main():
         outside_alias = folder / 'outside-alias'; outside_alias.symlink_to(allowed)
         rejected = [existing, missing, escape, dangling, loop, outside_alias]
         app = fixture.runtime.Application(args.jar.resolve(), folder, extra=[
+            # This isolated fixture signs in over loopback HTTP.
+            '--server.servlet.session.cookie.secure=false',
             '--spring.datasource.url=jdbc:h2:file:./data/path-privacy;MODE=PostgreSQL;DB_CLOSE_DELAY=0',
             '--clamav.service.host=127.0.0.1', f'--clamav.service.port={daemon.server_address[1]}',
             f'--app.allowedScanRoots={configured}'])

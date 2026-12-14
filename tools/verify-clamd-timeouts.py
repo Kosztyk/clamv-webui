@@ -105,6 +105,8 @@ def main():
             config = folder / 'clamd.conf'
             config.write_text(f'TCPSocket {silent.port}\nTCPAddr 127.0.0.1\n')
             app = runtime.Application(jar, folder, forwarded=False, defer_polls=False, extra=[
+                # This isolated fixture signs in over loopback HTTP.
+                '--server.servlet.session.cookie.secure=false',
                 '--spring.datasource.url=jdbc:h2:file:./data/clamav-web-client;MODE=PostgreSQL;DB_CLOSE_DELAY=0',
                 '--clamav.config.poll-ms=1000', f'--clamav.config.clamd-path={config}',
                 '--clamav.metrics.clamd-initial-delay-ms=5000',
@@ -140,20 +142,21 @@ def main():
                       'Administrator creates an independent silent endpoint for HTTP deadline checks')
                 endpoint = next(item['id'] for item in json.loads(app.request('/api/endpoints')[1]) if item['name'] == 'silent API fixture')
                 for path, expected in [('/api/clamdtop', 200), ('/api/v1/health/clamd', 503), ('/main', 200)]:
+                    log_start = (folder / 'process.log').stat().st_size
                     start = time.monotonic()
                     status, content, _ = app.request(path + '?endpointId=' + str(endpoint))
                     elapsed = time.monotonic() - start
                     failed = (json.loads(content).get('ok') is False if path == '/api/clamdtop' else
                               json.loads(content).get('connectivity') == 'DOWN' if path == '/api/v1/health/clamd' else
-                              b'ClamD operation timed out.' in content)
+                              b'ClamD health information is unavailable. Check server logs.' in content
+                              and b'ClamD operation timed out.' not in content
+                              and b'SocketTimeoutException: ClamD operation timed out.' in
+                              (folder / 'process.log').read_bytes()[log_start:])
                     check(status == expected and failed and 4.5 <= elapsed < 6.5,
                           path + ' returns a bounded failure using the default five-second budget', seconds=round(elapsed, 3))
                 check(wait_until(lambda: silent.active == 0 and silent.closed >= 4, 1),
                       'Timed-out metrics and HTTP probes close their real TCP connections', closed_connections=silent.closed)
                 check(app.request('/api/v1/health/live')[0] == 200, 'Application remains live after the failed probes')
-            except Exception:
-                print((folder / 'process.log').read_text(errors='replace')[-4000:], flush=True)
-                raise
             finally:
                 app.close()
                 app = None
