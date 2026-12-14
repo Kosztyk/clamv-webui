@@ -85,8 +85,12 @@ unzip -tq "$publish_archive" > "$publish_work/zip-check.log" || publish_die 'ZIP
 mkdir -p "$publish_work/extracted"
 unzip -q "$publish_archive" -d "$publish_work/extracted"
 publish_source="$publish_work/extracted/$publish_prefix"
-for publish_required in pom.xml Dockerfile README.md SOURCE_MANIFEST.sha256 .gitignore conf/clamav-web-client.properties.example docker-compose.minimal.yaml docker-compose.environment.yaml docs/CONFIGURATION_FIELD_AUDIT.md src/main/resources/application.properties; do
+for publish_required in pom.xml Dockerfile README.md SOURCE_MANIFEST.sha256 .gitignore conf/clamav-web-client.properties.example docker-compose.minimal.yaml docker-compose.environment.yaml DOCUMENTATION.md src/main/resources/application.properties; do
     [[ -f "$publish_source/$publish_required" ]] || publish_die "Incomplete source: missing $publish_required"
+done
+for publish_marker in BEGIN END; do
+    grep -Fqx "<!-- $publish_marker: docs/CONFIGURATION_FIELD_AUDIT.md -->" "$publish_source/DOCUMENTATION.md" \
+        || publish_die 'Incomplete source: missing configuration field audit in DOCUMENTATION.md'
 done
 awk 'length($1)!=64 || $1 !~ /^[0-9a-f]+$/ || substr($0,65,2)!="  " || substr($0,67)=="" {bad=1} END {exit bad}' \
     "$publish_source/SOURCE_MANIFEST.sha256" || publish_die 'Invalid source manifest format.'
@@ -247,7 +251,7 @@ fi
 cat > "$publish_work/pr-body.md" <<PUBLISH_PR_BODY
 ClamAV Web UI v$publish_version updates Spring Boot to 4.2.0, the PostgreSQL driver to 42.7.15 and the Java ClamAV client to 2.3.0. Incomplete ClamD replies now fail the scan.
 
-Please review docs/releases/v$publish_version.md and docs/QUEUE_COVERAGE_UPGRADE_HARDENING.md. Maven, Docker, live registry and upgrade acceptance tests must succeed before merge or release. The package excludes private infrastructure addresses and credentials.
+Please review the [release notes](https://github.com/$publish_repo/blob/$publish_branch/DOCUMENTATION.md#doc-docs-releases-v${publish_version//./-}) and [upgrade checks](https://github.com/$publish_repo/blob/$publish_branch/DOCUMENTATION.md#doc-docs-queue-coverage-upgrade-hardening). Maven, Docker, live registry and upgrade acceptance tests must succeed before merge or release. The package excludes private infrastructure addresses and credentials.
 
 PUBLISH_PR_BODY
 "$publish_gh" pr create --repo "$publish_repo" --base "$publish_base" --head "$publish_branch" \

@@ -2,6 +2,8 @@
 """Source contract for #39 (Maven/Spring and Docker integration tests must run separately)."""
 from pathlib import Path
 import json,re
+from documentation_sections import documentation_sections
+
 r=Path(__file__).resolve().parents[1]
 java=r/'src/main/java/info/trizub/clamav/webclient'
 tests=r/'src/test/java/info/trizub/clamav/webclient'
@@ -61,7 +63,8 @@ for name in ['Issue39MetricsProjectionTest','Issue39WebhookPrivacySignatureTest'
 check('HTTP integration test covers both roles', (tests/'web/Issue39ViewerHttpPrivacyIntegrationTest.java').exists())
 check('Configuration Center encryption/override regression test', (tests/'configuration/Issue39WebhookConfigurationCenterTest.java').exists())
 check('signature acceptance test uses real local HTTP receiver', 'HttpServer.create(' in read(tests/'service/Issue39WebhookPrivacySignatureTest.java') and 'MessageDigest.isEqual' in read(tests/'service/Issue39WebhookPrivacySignatureTest.java'))
-check('migration/privacy documentation included', (r/'docs/ISSUE39_VIEWER_WEBHOOK_SECURITY.md').exists() and 'previously enabled webhooks' in read(r/'docs/ISSUE39_VIEWER_WEBHOOK_SECURITY.md').lower())
+migration = documentation_sections(r).get('docs/ISSUE39_VIEWER_WEBHOOK_SECURITY.md', '')
+check('migration/privacy documentation included', 'previously enabled webhooks' in migration.lower())
 failed=[name for name,ok in checks if not ok]
 print(f'{len(checks)-len(failed)}/{len(checks)} issue #39 offline source checks passed')
 if failed: raise SystemExit(1)

@@ -87,7 +87,14 @@ def inspect(root: Path, *, tag: str | None = None, built: bool = False) -> list[
     expect('cli/tools/build.go', 'pomVersion("../pom.xml")', 'CLI build version must be read from root pom.xml')
     expect('cli/tools/build.go', 'CLI/POM mismatch:', 'CLI override must reject mismatches')
     expect('cli/internal/cli/client.go', '"clamctl/"+c.version', 'CLI User-Agent must use executable version')
-    expect('cli/README.md', 'root `pom.xml`', 'CLI README must refer to canonical version')
+    # Keep --print-version usable with just the script and the POM.
+    from documentation_sections import documentation_sections
+    try:
+        cli = documentation_sections(root).get('cli/README.md', '')
+        if 'root `pom.xml`' not in cli:
+            errors.append('DOCUMENTATION.md (cli/README.md): CLI guide must refer to the root `pom.xml`')
+    except (OSError, ValueError) as ex:
+        errors.append(f'DOCUMENTATION.md: {ex}')
     expect('docker-compose.yml', '${CLAMAV_WEBUI_IMAGE_REF:-clamav-web-client:${CLAMAV_WEBUI_IMAGE_TAG:-local}}', 'Compose must support immutable GHCR image reference and local tag')
     expect('.github/workflows/ci.yml', 'clamav-web-client:local', 'CI local tag must match Compose')
     for compose_file in ('docker-compose.configuration-center.yaml', 'docker-compose.environment.yaml', 'docker-compose.minimal.yaml'):

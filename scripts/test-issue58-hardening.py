@@ -33,6 +33,7 @@ def test_coverage_scope():
 
         for paths, expected in (
             (('README.md', '.github/workflows/ci.yml'), 'false'),
+            (('DOCUMENTATION.md',), 'true'),
             (('pom.xml',), 'true'),
             (('.mvn/jvm.config',), 'true'),
             (('mvnw',), 'true'),

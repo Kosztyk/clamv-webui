@@ -2,7 +2,7 @@
 # Combine with the standalone Compose, e.g.:
 # docker compose -f docker-compose.yaml -f examples/compose/shared-paths.override.yaml up -d
 # Relative paths are resolved from the FIRST Compose file's directory.
-# Prepare data/uploads for UID 10001 before starting; see docs/CLAMD_ISOLATION.md.
+# Prepare data/uploads for UID 10001 before starting; see DOCUMENTATION.md#doc-docs-clamd-isolation.
 services:
   clamav-web-client:
     environment:

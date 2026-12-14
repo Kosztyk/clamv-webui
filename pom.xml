@@ -277,6 +277,50 @@
 				<artifactId>spring-boot-maven-plugin</artifactId>
                 <executions><execution><goals><goal>build-info</goal></goals></execution></executions>
 			</plugin>
+            <!-- Keep the original classpath URLs without packaging the full handbook. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.2.0</version>
+                <executions><execution>
+                    <id>extract-documentation-resources</id>
+                    <phase>process-resources</phase>
+                    <goals><goal>run</goal></goals>
+                    <configuration>
+                        <target>
+                            <macrodef name="extract-section">
+                                <attribute name="section"/>
+                                <attribute name="resource"/>
+                                <sequential>
+                                    <copy file="${project.basedir}/DOCUMENTATION.md"
+                                          tofile="${project.build.outputDirectory}/@{resource}"
+                                          encoding="UTF-8" overwrite="true">
+                                        <filterchain>
+                                            <tokenfilter>
+                                                <filetokenizer/>
+                                                <containsregex flags="ms" replace="\1"
+                                                    pattern="\A.*?^&lt;!-- BEGIN: \Q@{section}\E --&gt;\r?\n(.+?)^&lt;!-- END: \Q@{section}\E --&gt;\r?$.*\z"/>
+                                                <!-- Remove the handbook's two levels of heading nesting. -->
+                                                <replaceregex flags="gm" pattern="^##(?=#+ )" replace=""/>
+                                            </tokenfilter>
+                                        </filterchain>
+                                    </copy>
+                                    <fail message="Missing or empty section @{section} in DOCUMENTATION.md">
+                                        <condition>
+                                            <length file="${project.build.outputDirectory}/@{resource}"
+                                                    length="0" when="equal"/>
+                                        </condition>
+                                    </fail>
+                                </sequential>
+                            </macrodef>
+                            <extract-section section="docs/HOME_LAB_TESTING.md"
+                                             resource="admin/home-lab-testing.md"/>
+                            <extract-section section="src/main/resources/static/js/VENDORED.md"
+                                             resource="static/js/VENDORED.md"/>
+                        </target>
+                    </configuration>
+                </execution></executions>
+            </plugin>
 			<plugin>
 				<artifactId>maven-resources-plugin</artifactId>
 				<configuration>

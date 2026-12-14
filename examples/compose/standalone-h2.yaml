@@ -27,7 +27,7 @@ services:
       CLAMAV_UPLOAD_PATH_SCAN_ENABLED: "false"   # INSTREAM: no shared upload path needed
       CLAMAV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM: "false"
     volumes:
-      # Prepare bind mounts for UID/GID 10001; see docs/NON_ROOT_CONTAINER.md.
+      # Prepare bind mounts for UID/GID 10001; see DOCUMENTATION.md#doc-docs-non-root-container.
       - ./conf:/app/conf
       - ./data:/app/data
     depends_on:

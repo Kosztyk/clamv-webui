@@ -44,7 +44,7 @@ public class V2__reconcile_legacy_columns extends BaseJavaMigration {
               "Legacy scan_jobs."
                   + field
                   + " is PostgreSQL OID. Flyway does NOT silently convert Large Objects. "
-                  + "Back up the database and follow docs/PHASE2_DATABASE_PORTABILITY.md (manual OID remediation).");
+                  + "Back up the database and follow DOCUMENTATION.md#doc-docs-phase2-database-portability (manual OID remediation).");
         }
       }
     }

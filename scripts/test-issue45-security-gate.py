@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = [
     '.github/dependabot.yml', '.env.example', 'Dockerfile', 'Dockerfile.clamd',
     'docker-compose.yml', 'docs/security/clamd-image-pin.json',
-    'src/main/resources/static/js/VENDORED.md',
+    'DOCUMENTATION.md', 'scripts/documentation_sections.py',
     'src/main/resources/static/js/jquery-3.7.1.min.js',
     'src/main/resources/static/js/bootstrap.bundle.min.js',
     'src/main/resources/static/js/xterm-vendored.js',
@@ -40,6 +40,11 @@ def main():
             print('PASS:',label)
 
         run(True, 'Clean supplied baseline passes')
+        docs = temp / 'DOCUMENTATION.md'
+        source = docs.read_text(encoding='utf-8')
+        docs.write_text(source.replace('src/main/resources/static/js/VENDORED.md', 'unrelated.md'), encoding='utf-8')
+        run(False, 'Valid asset hashes outside the vendor section cannot satisfy the manifest check')
+        docs.write_text(source, encoding='utf-8')
         asset = temp/'src/main/resources/static/js/xterm-vendored.js'
         original=asset.read_bytes()
         asset.write_bytes(original+b'\n// unreviewed mutation')

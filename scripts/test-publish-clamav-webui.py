@@ -24,7 +24,7 @@ FIXTURE={
  'README.md':'Synthetic complete-source transfer fixture.\n',
  'docker-compose.minimal.yaml':'services: {}\n',
  'docker-compose.environment.yaml':'services: {}\n',
- 'docs/CONFIGURATION_FIELD_AUDIT.md':'Synthetic audit fixture.\n',
+ 'DOCUMENTATION.md':'<!-- BEGIN: docs/CONFIGURATION_FIELD_AUDIT.md -->\nSynthetic audit fixture.\n<!-- END: docs/CONFIGURATION_FIELD_AUDIT.md -->\n',
  'src/main/resources/application.properties':'synthetic.fixture=true\n',
  'publish-clamav-webui.sh':'# Synthetic archived placeholder; the real publisher is invoked separately.\n',
  'tools/audit-source-package.py':(ROOT/'tools/audit-source-package.py').read_text()}
@@ -122,7 +122,8 @@ else:sys.exit('Unexpected gh invocation')
         branches=self.git('--git-dir',str(self.remote),'for-each-ref','--format=%(refname:short)','refs/heads').splitlines()
         update=next(b for b in branches if b!='main');self.assertions_for_snapshot(update)
         events=[json.loads(line) for line in self.events.read_text().splitlines()]
-        self.assertTrue(any(event['args'][:2]==['pr','create'] and 'docs/QUEUE_COVERAGE_UPGRADE_HARDENING.md' in event.get('body','') for event in events))
+        self.assertTrue(any(event['args'][:2]==['pr','create'] and 'DOCUMENTATION.md#doc-docs-queue-coverage-upgrade-hardening' in event.get('body','')
+                            and 'DOCUMENTATION.md#doc-docs-releases-v'+VERSION.replace('.', '-') in event.get('body','') for event in events))
     def test_explicit_pr_mode_leaves_default_branch_untouched(self):
         before=self.git('--git-dir',str(self.remote),'rev-parse','main');result=self.run_publisher(self.archive(),'--pull-request')
         self.assertEqual(result.returncode,0,result.stdout);self.assertEqual(before,self.git('--git-dir',str(self.remote),'rev-parse','main'))
@@ -135,6 +136,11 @@ else:sys.exit('Unexpected gh invocation')
         self.git('--git-dir',str(self.remote),'branch','-m','main','trunk');self.git('--git-dir',str(self.remote),'symbolic-ref','HEAD','refs/heads/trunk')
         self.env['PUBLISH_TEST_BASE']='trunk';result=self.run_publisher(self.archive())
         self.assertEqual(result.returncode,0,result.stdout);self.assertions_for_snapshot('trunk')
+    def test_missing_field_audit_is_rejected_before_authentication(self):
+        result=self.run_publisher(self.archive(extra={'DOCUMENTATION.md':'Incomplete guide.\n'}))
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('missing configuration field audit',result.stdout)
+        self.assertFalse(self.events.exists())
     def test_tampered_file_is_rejected_before_authentication(self):
         result=self.run_publisher(self.archive(tamper=True));self.assertNotEqual(result.returncode,0)
         self.assertIn('SHA-256 validation failed',result.stdout);self.assertFalse(self.events.exists())

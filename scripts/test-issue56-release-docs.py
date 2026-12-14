@@ -8,6 +8,7 @@ sys.dont_write_bytecode=True
 import tempfile
 import unittest
 import zipfile
+from documentation_sections import check_document_links, documentation_sections
 
 ROOT=Path(__file__).resolve().parents[1]
 SCRIPT=ROOT/'tools/audit-source-package.py'
@@ -35,6 +36,35 @@ class ReleaseDocumentationTests(unittest.TestCase):
             root=Path(temp)
             proc=subprocess.run([sys.executable,str(CHECK),'--root',str(root)],capture_output=True,text=True,timeout=8)
             self.assertNotEqual(proc.returncode,0)
+
+    def test_malformed_document_boundaries_are_rejected(self):
+        begin = '<!-- BEGIN: SECURITY.md -->'
+        end = '<!-- END: SECURITY.md -->'
+        complete = f'{begin}\nPolicy\n{end}\n'
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for invalid in (begin, end, complete * 2, f'{begin}\n{end}',
+                            f'{begin}\n{complete}{end}', f'{begin}\n<!-- END: RELEASE.md -->'):
+                with self.subTest(invalid=invalid):
+                    (root / 'DOCUMENTATION.md').write_text(invalid, encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        documentation_sections(root)
+
+    def test_cross_document_links_and_anchors(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'README.md').write_text('# Quick start\n[Guide](DOCUMENTATION.md#doc-guide)\n')
+            guide = root / 'DOCUMENTATION.md'
+            valid = '<a id="doc-guide"></a>\n[Install](README.md#quick-start)\n[Guide](#doc-guide)\n'
+            guide.write_text(valid + '```md\n[Example](missing.md)\n```\n')
+            check_document_links(root)
+            for invalid in (valid * 2, valid.replace('doc-guide', 'renamed'),
+                            valid + '[Broken](#missing)', valid + '[Deleted](docs/deleted.md)',
+                            valid + '[Missing heading](README.md#missing)'):
+                with self.subTest(invalid=invalid):
+                    guide.write_text(invalid)
+                    with self.assertRaises(ValueError):
+                        check_document_links(root)
 
     def test_real_source_tree_is_clean(self):
         proc=subprocess.run([sys.executable,str(SCRIPT),str(ROOT)],capture_output=True,text=True,timeout=18)

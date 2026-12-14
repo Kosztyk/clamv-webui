@@ -2,6 +2,8 @@
 """Offline source-contract checks for #40; never substitutes for Maven or Docker."""
 from pathlib import Path
 import json, re, sys
+from documentation_sections import documentation_sections
+
 root=Path(__file__).resolve().parents[1]
 base=root/'src/main/java/info/trizub/clamav/webclient'
 tests=root/'src/test/java/info/trizub/clamav/webclient'
@@ -15,6 +17,7 @@ engine=file('configuration/ConfigurationCatalog.java')
 tester=re.sub(r'\s+', '', file('configuration/ConfigurationConnectionTester.java'))
 catalog=json.loads((root/'src/main/resources/configuration-center/catalog.json').read_text())
 fields={v['key']:v for v in catalog['fields']}
+docs = documentation_sections(root)
 checks={
 'policy explicitly denies credentialed nonloopback HTTP by default':'!allowInsecure' in policy and 'Credentials over non-loopback HTTP are blocked' in policy,
 'policy permits HTTPS and credentialless HTTP':'scheme.equalsIgnoreCase("http")' in policy and 'apiKey.isBlank()' in policy,
@@ -45,8 +48,8 @@ checks={
 'failfast and response cap JUnit tests present':(tests/'service/Issue40RestSecurityTest.java').is_file(),
 'GUI regression JUnit tests present':(tests/'configuration/Issue40RestConfigurationCenterTest.java').is_file(),
 'MockMvc upstream error test present':'upstreamErrorBodiesAreNotRelayedEvenIfBridgeReturnedThem' in (tests/'web/RestMonitorIntegrationTest.java').read_text(),
-'new REST docs included':(root/'docs/ISSUE40_REST_TRANSPORT_SECURITY.md').is_file(),
-'archive change log included':(root/'ISSUE40_CHANGED_FILES.md').is_file(),
+'new REST docs included':'docs/ISSUE40_REST_TRANSPORT_SECURITY.md' in docs,
+'archive change log included':'ISSUE40_CHANGED_FILES.md' in docs,
 'catalog keys unique':len(fields)==len(catalog['fields']),
 'compose does not set insecure override to true by default':'      CLAMAV_REST_ALLOW_INSECURE: "true"' not in (root/'docker-compose.yml').read_text(),
 }

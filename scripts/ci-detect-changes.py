@@ -22,8 +22,13 @@ JAVA_QUALITY_CONTROLS = frozenset({
     'scripts/test-issue58-hardening.py',
 })
 
+# The build extracts the admin guide and public asset manifest from this file.
+PACKAGED_MANUAL = 'DOCUMENTATION.md'
+
 
 def is_documentation(path: str) -> bool:
+    if path == PACKAGED_MANUAL:
+        return False
     return (path.startswith('docs/') or path.endswith('.md') or path.endswith('.rst')
             or path in {'LICENSE', 'CHANGELOG', 'NOTICE'})
 
@@ -45,7 +50,7 @@ def classify(paths: list[str]) -> dict[str, bool]:
             result['security'] = True
         if is_documentation(p):
             continue
-        java = (p == 'pom.xml' or p.startswith('.mvn/') or p in {'mvnw', 'mvnw.cmd'}
+        java = (p in {'pom.xml', PACKAGED_MANUAL} or p.startswith('.mvn/') or p in {'mvnw', 'mvnw.cmd'}
                 or p.startswith('src/main/java/') or p.startswith(('src/test/java/', 'src/test/resources/'))
                 or p.startswith('src/main/resources/')
                 or p.startswith('scripts/issue53-') or p.startswith('scripts/check-issue53-')
@@ -76,14 +81,14 @@ def classify(paths: list[str]) -> dict[str, bool]:
             result['upgrade'] = True
 
             result['cli'] = True  # CLI version, build or workflow controls changed
-        if p == 'pom.xml' or p.startswith(('src/main/', 'src/test/')):
+        if p in {'pom.xml', PACKAGED_MANUAL} or p.startswith(('src/main/', 'src/test/')):
             result['docker'] = True
         if p.startswith(('scripts/issue57-', 'scripts/check-issue57-', 'scripts/test-issue57-')) or p == 'config/upgrade-baseline.json' or p.startswith(('scripts/issue58-', 'scripts/check-issue58-', 'scripts/test-issue58-')):
             result['upgrade'] = True
         if (p.startswith(('Dockerfile', 'docker-compose', 'examples/compose/'))
                 or p in {'.dockerignore', '.env.example', 'docker-entrypoint.sh'}):
             result['docker'] = True
-        if p.startswith(('src/main/resources/static/', 'src/main/resources/templates/')):
+        if p == PACKAGED_MANUAL or p.startswith(('src/main/resources/static/', 'src/main/resources/templates/')):
             result['browser'] = True
         if p.startswith('scripts/'):
             lower = p.lower()
