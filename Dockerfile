@@ -1,6 +1,6 @@
 # The pinned JDK 26 builder targets the Java 21 runtime.
 # Keep the tag for human readability; update both digests through Dependabot.
-FROM maven:3.10.0-eclipse-temurin-26-noble@sha256:69a6c37f0a91fca2c9d0cdd684c9c0ea7b1bc00d4196749c24440b2e02ad163d AS build
+FROM maven:3.10.2-eclipse-temurin-25-noble@sha256:db9554e1ea4a75d085d4bd2b66ea3d637cdf71c964823a1302d18b21bd60a558 AS build
 WORKDIR /src
 COPY pom.xml ./
 COPY scripts/docker-maven-dependencies.sh /tmp/docker-maven-dependencies.sh
