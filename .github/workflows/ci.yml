@@ -898,7 +898,7 @@ jobs:
           cache: true
           cache-dependency-path: cli/go.sum
       - name: Initialize CodeQL with security-extended queries
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.mode }}
@@ -911,7 +911,7 @@ jobs:
         working-directory: cli
         run: go build ./...
       - name: Analyze selected language
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
 
