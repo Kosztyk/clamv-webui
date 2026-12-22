@@ -400,7 +400,7 @@ docker build --pull -t clamav-web-client:2.1.1-local .
 docker scout cves local://clamav-web-client:2.1.1-local
 ```
 
-The Dockerfile builds the application using Maven 3.10.0 and JDK 26 targeting Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
+The Dockerfile builds the application using Maven 3.10.2 and JDK 25 LTS targeting Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
 
 ```yaml
 services:
@@ -2350,7 +2350,7 @@ procedure and copyable runtime checks, including local HTTPS with a self-signed
 certificate. [Release notes](#doc-docs-releases-v2-1-1) summarize compatibility
 and the optional settings.
 
-The build stage uses Maven 3.10.0 with JDK 26, targets Java 21 and runs
+The build stage uses Maven 3.10.2 with JDK 25 LTS, targets Java 21 and runs
 `mvn verify` including tests. CI checks the packaged application bytecode and
 the running Java version. The Java 21 runtime contains the application, native
 `clamdtop` and its PTY helper. Java, Maven and Go are not required on the Docker
@@ -7107,7 +7107,7 @@ Use Java 21 and Maven from the repository root.
 mvn -B -ntp clean verify
 ```
 
-The Dockerfile builds on JDK 26 with Maven 3.10.0 and runs the application on Java 21. See [Docker build and verification](#doc-docs-docker-build).
+The Dockerfile builds on JDK 25 LTS with Maven 3.10.2 and runs the application on Java 21. See [Docker build and verification](#doc-docs-docker-build).
 <!-- END: INTEGRATION.md -->
 
 <a id="doc-docs-issue40-rest-transport-security"></a>
@@ -9219,7 +9219,7 @@ This change extends the **single required GitHub Actions `gate`** from issue #48
 
 The Maven Enforcer plugin runs basic requirements in **ordinary** `mvn verify`: Maven 3.9+, Java 21+, no duplicate dependency declarations, and no SNAPSHOT dependency in non-SNAPSHOT releases. The `ci-quality` Maven profile adds dependency convergence; a nonconverging dependency tree fails CI.
 
-Java 17 is **not** a compatible build target in this branch: `pom.xml` sets `java.version` to 21 and production uses Java 21 APIs. A 17/21 test matrix would fail by design. The CI matrix instead validates the production JDK **21** and forward-compatibility JDK **25**; the Docker runtime remains JDK 21. JaCoCo 0.8.16 supports both. The Docker builder uses Maven 3.10.0 and JDK 26 to compile for Java 21. CI separates the Maven cache for clean verification from package-only jobs to ensure the clean plugin is available.
+Java 17 is **not** a compatible build target in this branch: `pom.xml` sets `java.version` to 21 and production uses Java 21 APIs. A 17/21 test matrix would fail by design. The CI matrix instead validates the production JDK **21** and forward-compatibility JDK **25**; the Docker runtime remains JDK 21. JaCoCo 0.8.16 supports both. The Docker builder uses Maven 3.10.2 and JDK 25 LTS to compile for Java 21. CI separates the Maven cache for clean verification from package-only jobs to ensure the clean plugin is available.
 
 #### JaCoCo coverage policy
 
@@ -9622,6 +9622,10 @@ The entries below describe released source when a dated version heading is prese
 
 #### [Unreleased]
 
+##### Build
+
+- The Docker builder now uses Maven 3.10.2 and Temurin JDK 25 LTS. The application still targets Java 21 and uses the same Java 21 runtime image.
+
 ##### Security
 
 - Updated embedded Tomcat from 11.0.27 to 11.0.30 across core, EL and WebSocket to include the fix for [CVE-2026-118028](https://github.com/advisories/GHSA-hjgg-fgrg-v37h). The Java 21 target and database schema are unchanged.
@@ -9649,7 +9653,7 @@ The entries below describe released source when a dated version heading is prese
 ##### Changed
 
 - Updated Spring Boot to 4.2.0, PostgreSQL JDBC to 42.7.15, the ClamAV client to 2.3.0 and the Go MCP SDK to 1.9.1. Tests cover exact integer endpoint IDs.
-- The Docker build uses Maven 3.10.0 and JDK 26. The application still targets Java 21. CI tests on Java 21 and 25.
+- The v2.1.1 release used Maven 3.10.0 and JDK 26 for its Docker build. The application still targets Java 21. CI tests on Java 21 and 25.
 - Updated CLI, server, deployment and recovery guides. See the [2.1.1 upgrade notes](#doc-docs-release-notes-v2-1-1).
 
 ##### Upgrading
