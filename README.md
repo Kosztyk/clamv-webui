@@ -267,7 +267,7 @@ docker build --pull -t clamav-web-client:local .
 # clamav-web-client:local and set pull_policy: never.
 ```
 
-The Dockerfile uses Maven 3.10.0 and JDK 26 to build for Java 21. The Web UI runtime includes Java 21 and native `clamdtop` 1.4.7. The root Compose files use a local Web UI image by default. Some [deployment examples](examples/compose/) use a registry tag. Check the image reference before starting them. See the [Docker build guide](DOCUMENTATION.md#doc-docs-docker-build). The complete source includes `cli/`; generated platform binaries are separate build/release artifacts. Build or obtain the client executable for your platform as described in [the CLI guide](DOCUMENTATION.md#doc-docs-cli).
+The Dockerfile uses Maven 3.10.2 and JDK 25 LTS to build for Java 21. The Web UI runtime includes Java 21 and native `clamdtop` 1.4.7. The root Compose files use a local Web UI image by default. Some [deployment examples](examples/compose/) use a registry tag. Check the image reference before starting them. See the [Docker build guide](DOCUMENTATION.md#doc-docs-docker-build). The complete source includes `cli/`; generated platform binaries are separate build/release artifacts. Build or obtain the client executable for your platform as described in [the CLI guide](DOCUMENTATION.md#doc-docs-cli).
 
 ## Push this complete source to GitHub
 
