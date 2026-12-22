@@ -216,7 +216,7 @@ services:
     restart: unless-stopped
 
   clamav-server:
-    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     container_name: clamav-server
     volumes:
       - clamav-signatures:/var/lib/clamav
@@ -2677,7 +2677,7 @@ It publishes `127.0.0.1:3310:3310`. This limits network reachability and does no
 The native-path scanner is now a local UID-aligned build from `Dockerfile.clamd`, with its official base pinned to:
 
 ```text
-clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
 ```
 
 The [pin manifest](docs/security/clamd-image-pin.json) records the immutable registry digest and links to the Docker Hub tag. CI builds the pinned image on Linux amd64 and checks the live scanner version. Check the target platform separately before deploying on another architecture. Existing `CLAMAV_BASE_IMAGE` values in `.env` override the root Compose default.
@@ -9625,6 +9625,7 @@ The entries below describe released source when a dated version heading is prese
 ##### Build
 
 - The Docker builder now uses Maven 3.10.2 and Temurin JDK 25 LTS. The application still targets Java 21 and uses the same Java 21 runtime image.
+- The standalone and shared-path Compose examples now use the same refreshed ClamAV 1.5.5 image as `Dockerfile.clamd`. If you set `CLAMAV_BASE_IMAGE` in `.env`, update it to match `.env.example` to use the new image.
 
 ##### Security
 

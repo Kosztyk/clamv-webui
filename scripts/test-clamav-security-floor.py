@@ -6,7 +6,7 @@ import json
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER_VERSION = "1.5.5"
 SOURCE_SHA256 = "3f93bf28b193677d09427a19602bf07af30629edbce93fd7f92b92a64e75c027"
-SCANNER_DIGEST = "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
+SCANNER_DIGEST = "sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
 SCANNER_IMAGE = f"clamav/clamav:{SCANNER_VERSION}@{SCANNER_DIGEST}"
 
 checks = 0
