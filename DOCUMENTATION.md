@@ -7484,10 +7484,21 @@ and [MariaDB maintenance compatibility](https://mariadb.com/resources/blog/whats
 records the runtime dependencies and advisory checks from 31 October 2026.
 For the current checkout, run `mvn dependency:list -DincludeScope=runtime`
 and compare the result with the libraries in the built JAR.
-The earlier `runtime.cdx.json` and `osv-runtime-check.json` are retained as
-historical evidence for the previous security revision; they cover its original
-156 components. A new library scan does not replace scanning the complete
-Docker image, including its OS and Java layers.
+The [CycloneDX inventory](docs/security/runtime.cdx.json) covers the current
+Maven runtime dependencies. Regenerate it after dependency changes and review
+the result against the packaged JAR before committing.
+
+```bash
+mvn org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom \
+  -DincludeTestScope=false -DincludeProvidedScope=false -DincludeSystemScope=false \
+  -DincludeRuntimeScope=true -DincludeCompileScope=true -DoutputFormat=json \
+  -DoutputName=runtime.cdx
+cp target/runtime.cdx.json docs/security/runtime.cdx.json
+```
+
+The previous [OSV report](docs/security/osv-runtime-check.json) covers the
+156 components from the earlier security revision. Consult the current CI
+dependency and container scans for findings on the current checkout.
 
 #### Queue, shutdown and failure behavior
 
@@ -9610,6 +9621,11 @@ only after its Git tag, verified artifacts and GitHub release have been publishe
 The entries below describe released source when a dated version heading is present.
 
 #### [Unreleased]
+
+##### Security
+
+- Updated embedded Tomcat from 11.0.27 to 11.0.30 across core, EL and WebSocket to include the fix for [CVE-2026-118028](https://github.com/advisories/GHSA-hjgg-fgrg-v37h). The Java 21 target and database schema are unchanged.
+- Updated the CodeQL actions to 4.39.7 for [GHSA-r4rr-x8p7-qv2x](https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x).
 
 ##### Verification
 
