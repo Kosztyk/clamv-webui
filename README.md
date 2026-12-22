@@ -15,6 +15,8 @@ ClamAV Web UI lets you scan files, monitor ClamD and investigate detections from
 
 **Application version:** set only in [`pom.xml`](pom.xml). The server, OpenAPI definition and CLI build read that version. Use `python3 scripts/check-versions.py` to verify consistency.
 
+**Source builds after v2.1.1** include embedded Tomcat 11.0.30 with the fix for [CVE-2026-118028](https://github.com/advisories/GHSA-hjgg-fgrg-v37h). The original v2.1.1 downloads predate this change. See the [unreleased changes](DOCUMENTATION.md#doc-changelog).
+
 ## Quick start with the bundled scanner
 
 Use a fresh directory on a Linux amd64 Docker host with Compose v2. From the directory containing the downloaded ZIP, run the following commands. For a Git checkout of `v2.1.1`, start at the `sudo install` command in the repository root. Building from source needs access to container images and build dependencies.

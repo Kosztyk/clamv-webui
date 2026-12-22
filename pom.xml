@@ -42,6 +42,8 @@
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<java.version>21</java.version>
+		<!-- Keep embedded Tomcat aligned across core, EL and WebSocket (CVE-2026-118028). -->
+		<tomcat.version>11.0.30</tomcat.version>
 		<!-- Surefire/Failsafe append the test-only Mockito agent to optional caller/coverage arguments. -->
 		<argLine />
         <!-- First enforced coverage floor; raise after the first real CI JaCoCo report. -->
