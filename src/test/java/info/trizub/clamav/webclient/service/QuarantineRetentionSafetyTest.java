@@ -34,7 +34,8 @@ class QuarantineRetentionSafetyTest {
     Instant now = Instant.parse("2026-11-14T12:00:00Z");
     when(settings.jobRetentionDays()).thenReturn(1L);
     Path first = temp.resolve("already-deleted.bin");
-    Path second = Files.writeString(temp.resolve("still-quarantined.bin"), "malware");
+    Path storage = Files.createDirectory(temp.resolve("evidence"));
+    Path second = Files.writeString(storage.resolve("still-quarantined.bin"), "fixture");
     String id = "f".repeat(32);
     when(jobs.findRetentionFirst(
             eq(ScanJobStatus.FINISHED), any(Instant.class), any(Pageable.class)))
@@ -65,6 +66,13 @@ class QuarantineRetentionSafetyTest {
     service.clean();
     verify(jobs, never()).deleteAllByIdInBatch(anyCollection());
     Files.delete(second);
+    // An unresolvable parent makes a stat inconclusive even when running as root.
+    Files.delete(storage);
+    Files.createSymbolicLink(storage, storage);
+    service.clean();
+    verify(jobs, never()).deleteAllByIdInBatch(anyCollection());
+    Files.delete(storage);
+    Files.createDirectory(storage);
     service.clean();
     verify(jobs).deleteAllByIdInBatch(List.of("old-job"));
   }

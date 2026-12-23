@@ -17,8 +17,9 @@ public class RestReportService {
     Map<String, String> query = new LinkedHashMap<>(filters);
     query.remove("offset");
     query.remove("limit");
-    String captured = Instant.now().toString();
-    if (!query.containsKey("to") || Instant.parse(query.get("to")).isAfter(Instant.parse(captured)))
+    Instant now = Instant.now();
+    String captured = now.toString();
+    if (!query.containsKey("to") || Instant.parse(query.get("to")).isAfter(now))
       query.put("to", captured);
     Map<String, JsonNode> jobs = new LinkedHashMap<>();
     int offset = 0, total = 0, max = client.config().reportMaxJobs;
@@ -35,7 +36,8 @@ public class RestReportService {
       offset += count;
       if (count == 0 || offset >= total || System.nanoTime() > deadline) break;
     }
-    Map<String, Object> report = summarize(new ArrayList<>(jobs.values()));
+    List<JsonNode> selected = new ArrayList<>(jobs.values());
+    Map<String, Object> report = summarize(selected);
     report.put("captured_at", captured);
     report.put("matching_retained_jobs", total);
     report.put("included_jobs", jobs.size());
@@ -46,9 +48,20 @@ public class RestReportService {
     report.put("filters", query);
     report.put(
         "scope",
-        "Retained terminal REST API jobs, filtered by creation time. UTC daily buckets. Live history can change during collection; this is not an archival snapshot.");
-    report.put("jobs", new ArrayList<>(jobs.values()));
+        "Retained terminal REST API jobs, filtered by creation time. UTC daily buckets. Live"
+            + " history can change during collection; this is not an archival snapshot.");
+    report.put("jobs", selected);
     return report;
+  }
+
+  /** Group offset-aware timestamps on the UTC day used by report filters. */
+  public static String utcDay(String timestamp) {
+    try {
+      if (timestamp.length() == 10) return LocalDate.parse(timestamp).toString();
+      return Instant.parse(timestamp).atOffset(ZoneOffset.UTC).toLocalDate().toString();
+    } catch (DateTimeException invalid) {
+      return "unknown";
+    }
   }
 
   static Map<String, Object> summarize(List<JsonNode> jobs) {
@@ -58,6 +71,8 @@ public class RestReportService {
     long clean = 0,
         infected = 0,
         failed = 0,
+        pending = 0,
+        unknown = 0,
         bytes = 0,
         files = 0,
         infectedFiles = 0,
@@ -65,21 +80,30 @@ public class RestReportService {
         duration = 0,
         timed = 0;
     for (JsonNode j : jobs) {
-      String verdict = j.path("verdict").asText("");
-      boolean isFailed = "failed".equals(j.path("status").asText());
-      String day = j.path("created_at").asText("");
-      day = day.length() >= 10 ? day.substring(0, 10) : "unknown";
-      long[] counts = days.computeIfAbsent(day, k -> new long[4]);
+      String day = utcDay(j.path("created_at").asText(""));
+      long[] counts = days.computeIfAbsent(day, k -> new long[6]);
       counts[0]++;
-      if (isFailed) {
-        failed++;
-        counts[3]++;
-      } else if ("infected".equals(verdict)) {
-        infected++;
-        counts[2]++;
-      } else if ("clean".equals(verdict)) {
-        clean++;
-        counts[1]++;
+      switch (RestJobOutcome.from(j).kind()) {
+        case CLEAN -> {
+          clean++;
+          counts[1]++;
+        }
+        case INFECTED -> {
+          infected++;
+          counts[2]++;
+        }
+        case FAILED -> {
+          failed++;
+          counts[3]++;
+        }
+        case PENDING -> {
+          pending++;
+          counts[4]++;
+        }
+        case UNKNOWN -> {
+          unknown++;
+          counts[5]++;
+        }
       }
       for (JsonNode f : j.path("files")) {
         String status = f.path("status").asText();
@@ -103,12 +127,15 @@ public class RestReportService {
           duration += ms;
           timed++;
         }
-      } catch (DateTimeException ignored) {
+      } catch (DateTimeException | ArithmeticException ignored) {
+        // Missing or out-of-range durations do not affect verdict counts.
       }
     }
     out.put("clean_jobs", clean);
     out.put("infected_jobs", infected);
     out.put("failed_jobs", failed);
+    out.put("pending_jobs", pending);
+    out.put("unknown_jobs", unknown);
     out.put("files_scanned", files);
     out.put("infected_files", infectedFiles);
     out.put("failed_files", failedFiles);
@@ -129,7 +156,11 @@ public class RestReportService {
                         "infected",
                         e.getValue()[2],
                         "failed",
-                        e.getValue()[3]))
+                        e.getValue()[3],
+                        "pending",
+                        e.getValue()[4],
+                        "unknown",
+                        e.getValue()[5]))
             .toList());
     out.put(
         "threats",

@@ -103,6 +103,17 @@ def validate(root: Path = ROOT, spec_path: Path | None = None) -> list[str]:
         current = schemas.get(name) or {}
         if not required.issubset(set(current.get('required', [])) & set(current.get('properties', {}))):
             issues.append(f'{name} schema is missing protected required fields: {sorted(required - set(current.get("required", [])))}')
+    # Completed detections can carry a safe diagnostic without changing the verdict.
+    for model, field, values in (
+            ('Job', 'quarantineStatus', {'PENDING', 'RECORDED', 'FAILED', 'INCOMPLETE',
+                                         'NOT_RECORDED', 'NOT_APPLICABLE', 'UNKNOWN'}),
+            ('JobError', 'code', {'POLICY_REJECTED', 'NO_ELIGIBLE_FILES', 'CONFIGURATION_UNAVAILABLE',
+                                  'LIMIT_EXCEEDED', 'SCAN_FAILED', 'QUARANTINE_FAILED',
+                                  'DETECTION_REPORT_TRUNCATED'})):
+        prop = schemas.get(model, {}).get('properties', {}).get(field, {})
+        missing = values - set(prop.get('enum', []))
+        if missing:
+            issues.append(f'{model}.{field} missing public diagnostics: {sorted(missing)}')
     return issues
 
 

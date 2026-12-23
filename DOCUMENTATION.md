@@ -3573,8 +3573,7 @@ without attempting the operator endpoint.
 Requests do not overlap, have a 10-second browser deadline, pause when hidden
 and stop when leaving the page. Temporary failures retain the last result and
 retry. Authentication failures pause updates. Changes preserve table scroll
-and focused job links. Job/administration pages are excluded from the tab cache,
-including deployments under a servlet context prefix.
+and focused job links. Each tab fetches the latest authorized view when opened. Only the most recent navigation can replace the visible page.
 
 The list endpoint retains operator authorization, bounded history, HTML escaping
 and `Cache-Control: no-store`. No scan worker waits on the browser refresh.
@@ -6780,7 +6779,7 @@ The MCP client launches this command and owns stdin/stdout. Only MCP JSON-RPC
 messages go to stdout. Startup and command errors go to stderr. Environment
 authentication uses `CLAMAV_API_TOKEN` (alias `CLAMAV_API_KEY`) or
 `CLAMAV_USERNAME` plus `CLAMAV_PASSWORD`. Use `--server`, `--config`, `--ca-file`
-and `--endpoint` exactly as for other CLI commands. HTTPS upstream certificate
+and `--endpoint` exactly as for other CLI commands. Saved credentials are bound to their configured server. If you change servers, sign in again or provide explicit credentials. HTTPS upstream certificate
 verification, redirect refusal and Basic-auth CSRF sessions remain enabled.
 
 Example for a client accepting the `mcpServers` format, such as Claude Desktop
@@ -6896,14 +6895,15 @@ It continues to omit server paths, raw detection JSON and raw exception text.
 | `PENDING` | The job has not finished and no quarantine location is recorded |
 | `RECORDED` | A successful quarantine operation recorded a location; this is not a current disk-presence check |
 | `FAILED` | A quarantine error was recorded; the infected verdict remains `VIRUS_FOUND` |
+| `INCOMPLETE` | The report was truncated. Some infected files may still need manual quarantine. |
 | `NOT_RECORDED` | A finished infected upload has no recorded quarantine operation, for example when quarantine is disabled |
 | `NOT_APPLICABLE` | A finished clean job has nothing to quarantine |
 | `UNKNOWN` | No reliable per-job evidence, including older PATH/WATCH detections that can quarantine files without recording their locations |
 
 `error` contains fixed `code`/`message` values for verdict `ERROR` or a recorded
-quarantine failure alongside verdict `VIRUS_FOUND`.
+quarantine failure or truncated report alongside verdict `VIRUS_FOUND`.
 Codes are `POLICY_REJECTED`, `NO_ELIGIBLE_FILES`, `CONFIGURATION_UNAVAILABLE`,
-`LIMIT_EXCEEDED`, `QUARANTINE_FAILED`, or the fallback `SCAN_FAILED`. An administrator can use the job
+`LIMIT_EXCEEDED`, `QUARANTINE_FAILED`, `DETECTION_REPORT_TRUNCATED`, or the fallback `SCAN_FAILED`. An administrator can use the job
 ID to investigate private diagnostic details in server logs. The bridge does not
 make historical quarantine state more certain than the server record allows.
 
@@ -6912,8 +6912,7 @@ In 2.1.1, `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` can return the
 clients that validate these fields against the closed enums from earlier
 OpenAPI documents.
 
-An error object alongside `VIRUS_FOUND` reports incomplete quarantine, not a
-replacement scan verdict. CLI/MCP consumers must continue treating the malware
+A `VIRUS_FOUND` verdict remains positive even if the report is incomplete or quarantine failed. CLI/MCP consumers must continue treating the malware
 detection as positive. See [upload and quarantine behavior](#doc-docs-upload-filenames).
 
 The health DTO adds `signatureDatabaseTimestamp`, an RFC 3339 UTC timestamp
@@ -10904,7 +10903,7 @@ This is a source-preserving maintenance update to the Phase 3.1 application. It 
 - Missing LDAP fields are listed explicitly. If `Enable LDAP login` is checked, an LDAPS or StartTLS URL, manager DN, base DN, user search filter, group search base, at least one explicit role group and a configured bind secret are required. Activation still requires a successful connection/TLS check. **To save a partially completed configuration, keep the provider disabled, then configure certificates, test, and enable it.**
 - Saving a new secret requires HTTPS. When terminating TLS at a reverse proxy, configure `native` forwarding and allowlist the proxy addresses so Spring sees the public HTTPS scheme. Password inputs are write-only. [Proxy TLS configuration](#doc-docs-reverse-proxy-tls)
 - Without JavaScript, the original redirects still function and retain non-secret draft fields after Test or validation failure. Secrets are never placed in flash messages or HTML.
-- The PJAX navigation cache does not store the Authentication page, preventing a stale provider state from being shown after Save.
+- Tab navigation fetches the current Authentication page after Save.
 - Sidebar grows with the full menu and page. Footer sits at the bottom of the main column on short pages, follows the content on long pages, and is included on login and error pages. App version remains **2.0.0**.
 
 #### How to verify

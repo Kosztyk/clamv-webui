@@ -8,6 +8,8 @@ import info.trizub.clamav.webclient.service.AuditService;
 import info.trizub.clamav.webclient.service.CsvCellEncoder;
 import info.trizub.clamav.webclient.service.RestApiBridge;
 import info.trizub.clamav.webclient.service.RestJobHistoryCache;
+import info.trizub.clamav.webclient.service.RestJobOutcome;
+import info.trizub.clamav.webclient.service.RestReportService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -71,7 +73,8 @@ public class RestMonitorController {
       value.put("configured", false);
       value.put(
           "message",
-          "Configure the external REST scanner in Configuration Center or deployment configuration");
+          "Configure the external REST scanner in Configuration Center or deployment"
+              + " configuration");
       return secured(value, HttpStatus.OK.value());
     }
     RestApiBridge.ApiResponse response = api.read("summary", Map.of());
@@ -199,22 +202,24 @@ public class RestMonitorController {
     ArrayNode entries = fetchedJobs("history", params(query));
     ObjectNode report = mapper.createObjectNode();
     report.put("inspectedJobs", entries.size());
-    int clean = 0, infected = 0, failed = 0, pending = 0;
+    int clean = 0, infected = 0, failed = 0, pending = 0, unknown = 0;
     TreeMap<String, Integer> byDay = new TreeMap<>();
     for (JsonNode job : entries) {
-      String status = value(job, "status").toLowerCase(Locale.ROOT);
-      if (status.contains("queue") || status.contains("pend") || status.contains("running"))
-        pending++;
-      else if (isFailed(job)) failed++;
-      else if (isInfected(job)) infected++;
-      else clean++;
+      switch (RestJobOutcome.from(job).kind()) {
+        case CLEAN -> clean++;
+        case INFECTED -> infected++;
+        case FAILED -> failed++;
+        case PENDING -> pending++;
+        case UNKNOWN -> unknown++;
+      }
       String timestamp = value(job, "created_at", "createdAt", "submittedAt");
-      if (timestamp.length() >= 10) byDay.merge(timestamp.substring(0, 10), 1, Integer::sum);
+      byDay.merge(RestReportService.utcDay(timestamp), 1, Integer::sum);
     }
     report.put("cleanJobs", clean);
     report.put("infectedJobs", infected);
     report.put("failedJobs", failed);
     report.put("pendingJobs", pending);
+    report.put("unknownJobs", unknown);
     report.put(
         "scope",
         "Aggregated from the returned external history page (upstream pagination may apply)");
@@ -240,13 +245,18 @@ public class RestMonitorController {
     } else if ("csv".equalsIgnoreCase(format)) {
       StringBuilder csv = new StringBuilder("id,status,mode,infected,created_at,request_id\r\n");
       for (JsonNode job : jobs) {
+        RestJobOutcome outcome = RestJobOutcome.from(job);
+        String infected =
+            outcome.detected()
+                ? "true"
+                : outcome.kind() == RestJobOutcome.Kind.CLEAN ? "false" : "";
         csv.append(csv(value(job, "id", "job_id", "jobId")))
             .append(',')
             .append(csv(value(job, "status")))
             .append(',')
             .append(csv(value(job, "mode")))
             .append(',')
-            .append(isInfected(job))
+            .append(infected)
             .append(',')
             .append(csv(value(job, "created_at", "createdAt", "submittedAt")))
             .append(',')
@@ -310,10 +320,11 @@ public class RestMonitorController {
     if (records == null)
       throw new ResponseStatusException(
           HttpStatus.BAD_GATEWAY,
-          "External API returned an unrecognized jobs/history response; check the API endpoint configuration");
+          "External API returned an unrecognized jobs/history response; check the API endpoint"
+              + " configuration");
     ArrayNode filtered = mapper.createArrayNode();
     for (JsonNode item : records) {
-      if (historyFallback && !isFinished(item)) continue;
+      if (historyFallback && !RestJobOutcome.from(item).finished()) continue;
       if (matches(item, query)) filtered.add(item);
       if (filtered.size() >= api.reportMaxJobs()) break;
     }
@@ -335,23 +346,17 @@ public class RestMonitorController {
     return null;
   }
 
-  private static boolean isFinished(JsonNode item) {
-    String status = value(item, "status", "state").toLowerCase(Locale.ROOT);
-    return status.contains("complet")
-        || status.contains("finish")
-        || status.contains("fail")
-        || status.contains("error")
-        || status.contains("cancel")
-        || status.contains("done");
-  }
-
   private static boolean matches(JsonNode item, Map<String, String> query) {
     if (!query.getOrDefault("status", "").isBlank()
-        && !query.get("status").equalsIgnoreCase(value(item, "status"))) return false;
+        && !query.get("status").equalsIgnoreCase(value(item, "status", "state"))) return false;
     if (!query.getOrDefault("mode", "").isBlank()
         && !query.get("mode").equalsIgnoreCase(value(item, "mode"))) return false;
-    if (!query.getOrDefault("infected", "").isBlank()
-        && Boolean.parseBoolean(query.get("infected")) != isInfected(item)) return false;
+    if (query.containsKey("infected")) {
+      RestJobOutcome outcome = RestJobOutcome.from(item);
+      if (Boolean.parseBoolean(query.get("infected"))
+          ? !outcome.detected()
+          : outcome.kind() != RestJobOutcome.Kind.CLEAN) return false;
+    }
     if (!query.getOrDefault("request_id", "").isBlank()
         && !query.get("request_id").equals(value(item, "request_id", "requestId"))) return false;
     String timestamp =
@@ -464,29 +469,9 @@ public class RestMonitorController {
     return result;
   }
 
-  static ArrayNode asArray(JsonNode data) {
-    if (data.isArray()) return (ArrayNode) data;
-    for (String field : List.of("jobs", "history", "items", "results", "data"))
-      if (data.has(field) && data.get(field).isArray()) return (ArrayNode) data.get(field);
-    throw new ResponseStatusException(
-        HttpStatus.BAD_GATEWAY, "External API report is missing job records");
-  }
-
   static String value(JsonNode node, String... keys) {
     for (String key : keys) if (node.hasNonNull(key)) return node.path(key).asText("");
     return "";
-  }
-
-  static boolean isInfected(JsonNode job) {
-    if (job.path("infected").asBoolean(false) || job.path("infectedCount").asInt(0) > 0)
-      return true;
-    String verdict = value(job, "verdict", "result").toUpperCase(Locale.ROOT);
-    return verdict.contains("INFECT") || verdict.contains("VIRUS") || verdict.contains("FOUND");
-  }
-
-  static boolean isFailed(JsonNode job) {
-    String status = value(job, "status", "verdict").toUpperCase(Locale.ROOT);
-    return status.contains("ERROR") || status.contains("FAIL");
   }
 
   static String csv(String value) {

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Chromium tests for REST job ordering, nested results and tab navigation, without external services."""
+import os
+from pathlib import Path
+from playwright.sync_api import expect, sync_playwright
+
+JS = Path(__file__).resolve().parents[1] / "src/main/resources/static/js"
+FIXTURE = """
+<!doctype html><html lang="en"><body>
+<div class="tabs"><a class="tab-link" href="/dashboard">Dashboard</a>
+<a class="tab-link" href="/jobs">Jobs</a></div>
+<main class="app-main">
+<section data-rest-jobs data-page-size="25">
+<form data-rest-filters><input name="request_id"><button>Filter</button></form>
+<div data-rest-jobs-message></div><div data-rest-job-table></div><div data-rest-detail hidden></div>
+<button data-rest-analyze>Analyze</button><div data-rest-analytics></div></section>
+<form data-rest-upload><input type="file" name="files"><button type="submit">Upload</button></form>
+<div data-rest-upload-status></div>
+</main></body></html>
+"""
+# Hold selected responses until the test releases them. No network or timing races.
+MOCK = """() => {
+  window.calls = [];
+  window.responses = {};
+  window.fetch = url => {
+    calls.push(url);
+    return new Promise(resolve => responses[url] = value => {
+      delete responses[url];
+      resolve({ok:true, text:async()=>value, json:async()=>value});
+    });
+  };
+}"""
+
+
+def reply(page, path, value):
+    page.wait_for_function("key => typeof responses[key] === 'function'", arg=path)
+    page.evaluate("([key,value]) => responses[key](value)", [path, value])
+
+
+def main():
+    with sync_playwright() as runtime:
+        browser = runtime.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
+        page = browser.new_page()
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", lambda route: route.fulfill(body=FIXTURE, content_type="text/html"))
+        page.goto("https://example.test/api-reports")
+        page.evaluate(MOCK)
+        for script in ("tabs-pjax.js", "rest-api.js"):
+            page.add_script_tag(path=str(JS / script))
+        page.evaluate("document.dispatchEvent(new Event('clamav:page-ready'))")
+        page.locator("input[name=request_id]").fill("current")
+        page.get_by_text("Filter", exact=True).click()
+        reply(page, "/rest-monitor/jobs?page=1&page_size=25", {"jobs": [{"id": "stale"}]})
+        reply(page, "/rest-monitor/jobs?request_id=current&page=1&page_size=25",
+              {"jobs": [{"id": "one"}, {"id": "two", "progress": {"completed_files": 0, "total_files": 2}}]})
+        table = page.locator("[data-rest-job-table]")
+        expect(table).to_contain_text("0/2")
+        expect(table).not_to_contain_text("stale")
+        for key in ("one", "two"):
+            table.get_by_text(key, exact=True).click()
+        reply(page, "/rest-monitor/jobs/two", {"id": "two", "status": "completed", "files": [
+            {"name": "sample", "result": {"isInfected": True, "viruses": ["Signature.One", "Signature.Two"]}}]})
+        reply(page, "/rest-monitor/jobs/one", {"id": "one", "status": "running"})
+        detail = page.locator("[data-rest-detail]")
+        expect(detail).to_contain_text("Job two")
+        expect(detail).to_contain_text("Signature.One, Signature.Two")
+        expect(detail).not_to_contain_text("[object Object]")
+        page.get_by_text("Analyze", exact=True).click()
+        reply(page, "/rest-monitor/analytics?request_id=current&page=1&page_size=25",
+              {"inspectedJobs": 2, "cleanJobs": 0, "unknownJobs": 2})
+        expect(page.locator("[data-rest-analytics]")).to_contain_text("Unknown2")
+        print("PASS filters, selection order, zero progress, nested signatures and unknown verdicts")
+
+        # Webhook discovery is still pending when the first upload is sent.
+        for key in ("first", "second"):
+            page.locator("input[type=file]").set_input_files(
+                {"name": key+".txt", "mimeType": "text/plain", "buffer": b"test"})
+            page.get_by_text("Upload", exact=True).click()
+            reply(page, "/rest-monitor/upload", {"job_id": key})
+            page.wait_for_function("id => !!responses['/rest-monitor/jobs/'+id]", arg=key)
+        reply(page, "/rest-monitor/jobs/second", {"id": "second", "status": "completed", "verdict": "infected"})
+        reply(page, "/rest-monitor/jobs/first", {"id": "first", "status": "completed", "verdict": "clean"})
+        expect(page.locator("[data-rest-upload-status]")).to_contain_text("infected")
+        expect(page.locator(".rest-upload-outcome")).to_contain_text("Job second")
+        print("PASS upload before webhook discovery and reversed polling responses")
+
+        # Mock fetch intentionally ignores abort to exercise stale response handling.
+        for name in ("Dashboard", "Jobs"):
+            page.get_by_text(name, exact=True).click()
+        reply(page, "/jobs", '<main class="app-main">Newest view</main>')
+        reply(page, "/dashboard", '<main class="app-main">Stale view</main>')
+        expect(page.locator("main")).to_have_text("Newest view")
+        expect(page).to_have_url("https://example.test/jobs")
+        assert not errors, errors
+        print("PASS only the last tab can change the page and history")
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,7 @@
 package info.trizub.clamav.webclient.service;
 
 import info.trizub.clamav.webclient.model.ApiCredential;
+import info.trizub.clamav.webclient.model.ClamdEndpoint;
 import info.trizub.clamav.webclient.repo.ApiCredentialRepository;
 import info.trizub.clamav.webclient.security.ApiTokenPrincipal;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +54,18 @@ public class ApiCredentialService {
     return csvStrings(csv).stream().map(Long::parseLong).collect(Collectors.toUnmodifiableSet());
   }
 
+  private String endpointRestrictions(Set<Long> ids) {
+    if (ids == null || ids.isEmpty()) return "";
+    if (ids.stream().anyMatch(Objects::isNull))
+      throw new IllegalArgumentException("Invalid endpoint restriction");
+    String csv = ids.stream().sorted().map(String::valueOf).collect(Collectors.joining(","));
+    if (csv.length() > ApiCredential.ENDPOINT_IDS_LENGTH)
+      throw new IllegalArgumentException("Token endpoint IDs exceed the storage limit");
+    var known = endpoints.all().stream().map(ClamdEndpoint::getId).collect(Collectors.toSet());
+    if (!known.containsAll(ids)) throw new IllegalArgumentException("Unknown endpoint restriction");
+    return csv;
+  }
+
   @Transactional
   public Created issue(
       String label,
@@ -62,15 +75,13 @@ public class ApiCredentialService {
       Instant expiresAt) {
     if (label == null || label.isBlank() || label.length() > 100)
       throw new IllegalArgumentException("Invalid token label");
-    if (scopes == null || scopes.isEmpty() || !ALLOWED_SCOPES.containsAll(scopes))
+    if (scopes == null
+        || scopes.isEmpty()
+        || scopes.stream().anyMatch(scope -> scope == null || !ALLOWED_SCOPES.contains(scope)))
       throw new IllegalArgumentException("Invalid token scopes");
     if (expiresAt != null && !expiresAt.isAfter(Instant.now()))
       throw new IllegalArgumentException("Expiry must be in the future");
-    Set<Long> eps = endpointIds == null ? Set.of() : Set.copyOf(endpointIds);
-    for (Long id : eps) {
-      if (id == null || endpoints.all().stream().noneMatch(e -> id.equals(e.getId())))
-        throw new IllegalArgumentException("Unknown endpoint restriction");
-    }
+    String endpointCsv = endpointRestrictions(endpointIds);
     Set<String> roots = pathRoots == null ? Set.of() : new HashSet<>(pathRoots);
     Set<String> normalizedRoots = new HashSet<>();
     for (String root : roots) {
@@ -97,13 +108,15 @@ public class ApiCredentialService {
             || !canonical.equals(canonical.trim())
             || canonical.chars().anyMatch(Character::isISOControl))
           throw new IllegalArgumentException(
-              "Invalid token path root; use an existing directory without commas or control characters");
+              "Invalid token path root; use an existing directory without commas or control"
+                  + " characters");
         normalizedRoots.add(canonical);
       } catch (java.nio.file.InvalidPathException e) {
         throw new IllegalArgumentException("Invalid token path root");
       }
     }
-    if (String.join(",", normalizedRoots).length() > 2048)
+    String rootCsv = String.join(",", new TreeSet<>(normalizedRoots));
+    if (rootCsv.length() > 2048)
       throw new IllegalArgumentException("Token path roots exceed the storage limit");
     byte[] bytes = new byte[32];
     RANDOM.nextBytes(bytes);
@@ -113,8 +126,8 @@ public class ApiCredentialService {
     c.setTokenHash(sha256(raw));
     c.setPrefix(raw.substring(0, 12));
     c.setScopes(String.join(",", new TreeSet<>(scopes)));
-    c.setEndpointIds(eps.stream().sorted().map(String::valueOf).collect(Collectors.joining(",")));
-    c.setPathRoots(String.join(",", new TreeSet<>(normalizedRoots)));
+    c.setEndpointIds(endpointCsv);
+    c.setPathRoots(rootCsv);
     c.setExpiresAt(expiresAt);
     return new Created(repo.save(c), raw);
   }

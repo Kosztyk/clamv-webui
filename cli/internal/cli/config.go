@@ -35,22 +35,34 @@ type config struct {
 	Auth    credential `json:"auth"`
 }
 
+// Check the opened file and also bound the read in case the file grows.
+func readLimitedFile(path string, limit int64) ([]byte, os.FileInfo, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, nil, fmt.Errorf("invalid file")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, nil, fmt.Errorf("cannot read file within the size limit")
+	}
+	return data, info, nil
+}
+
 func loadConfig(path string) (config, error) {
 	result := config{Version: 1}
-	file, err := os.Open(path)
+	data, info, err := readLimitedFile(path, 1024*1024)
 	if errors.Is(err, os.ErrNotExist) {
 		return result, nil
 	}
 	if err != nil {
 		return result, usage("cannot open CLI configuration")
 	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 {
-		return result, usage("invalid CLI configuration file")
-	}
-	bytes, err := io.ReadAll(io.LimitReader(file, 1024*1024+1))
-	if err != nil || json.Unmarshal(bytes, &result) != nil {
+	if json.Unmarshal(data, &result) != nil {
 		return result, usage("cannot parse CLI configuration")
 	}
 	if result.Version != 1 {
@@ -72,8 +84,8 @@ func saveConfig(path string, value config) error {
 		return fmt.Errorf("cannot create CLI configuration file")
 	}
 	defer os.Remove(file.Name())
-	defer file.Close()
 	if err = file.Chmod(0600); err != nil {
+		file.Close()
 		return fmt.Errorf("cannot restrict configuration file permissions")
 	}
 	encoder := json.NewEncoder(file)
@@ -81,8 +93,8 @@ func saveConfig(path string, value config) error {
 	if err = encoder.Encode(value); err == nil {
 		err = file.Sync()
 	}
-	if err == nil {
-		err = file.Close()
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
 	}
 	if err == nil {
 		err = os.Rename(file.Name(), path)
@@ -95,7 +107,7 @@ func saveConfig(path string, value config) error {
 
 func serverURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return "", usage("server must be an HTTPS URL without credentials, query parameters or a fragment")
 	}
 	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/api/v1")
@@ -116,7 +128,7 @@ func resolveAuth(saved config, getenv func(string) string, server string) (crede
 		}
 		return credential{Username: username, Password: password}, nil
 	}
-	if saved.Server != "" && server != saved.Server && saved.Auth.mode() != "none" {
+	if server != saved.Server && saved.Auth.mode() != "none" {
 		return credential{}, usage("server override differs from the saved server; provide explicit credentials or configure and log in to the new server")
 	}
 	if saved.Auth.mode() == "none" {

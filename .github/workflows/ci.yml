@@ -687,6 +687,8 @@ jobs:
           PY
       - name: Run six-language and terminal layout browser smoke tests
         run: |
+          node scripts/test-issue32-browser.cjs
+          python3 scripts/test-rest-browser.py
           python3 scripts/test-native-clamdtop-browser.py
           python3 scripts/check-i18n.py
       - name: Upload Playwright traces
