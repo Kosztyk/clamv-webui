@@ -17,7 +17,7 @@ WORKDIR /tmp/native
 RUN apk add --no-cache --upgrade abuild build-base 'openssl>=3.5.10-r0' 'openssl-dev>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 COPY docker/ ./
 RUN set -eux; \
-    SUDO= abuild-keygen -a -i -n; \
+    SUDO='' abuild-keygen -a -i -n; \
     apk update; \
     arch="$(apk --print-arch)"; \
     packages="/tmp/release-apks/native/$arch"; \

@@ -16,6 +16,8 @@ import org.springframework.core.env.Environment;
 
 /** Database-independent configuration. Credentials never enter a plaintext settings file. */
 public final class ConfigurationStore {
+  private static final SecureRandom RANDOM = new SecureRandom();
+
   public record Snapshot(String revision, Map<String, String> values, boolean setupComplete) {
     public Snapshot {
       values = Map.copyOf(values);
@@ -136,7 +138,8 @@ public final class ConfigurationStore {
           Boolean.parseBoolean(properties.getProperty("_setupComplete", "false")));
     } catch (Exception e) {
       throw new IllegalStateException(
-          "Configuration could not be read. Restore the configuration file and its encryption key, and check conf ownership.",
+          "Configuration could not be read. Restore the configuration file and its encryption key,"
+              + " and check conf ownership.",
           e);
     }
   }
@@ -200,7 +203,8 @@ public final class ConfigurationStore {
       } catch (IllegalStateException e) {
         org.slf4j.LoggerFactory.getLogger(ConfigurationStore.class)
             .error(
-                "Configuration was saved, but its completion audit could not be appended. Check conf permissions.");
+                "Configuration was saved, but its completion audit could not be appended. Check"
+                    + " conf permissions.");
       }
       return snapshot;
     }
@@ -240,7 +244,7 @@ public final class ConfigurationStore {
       try {
         if (Files.notExists(tokenFile)) {
           byte[] random = new byte[32];
-          new SecureRandom().nextBytes(random);
+          RANDOM.nextBytes(random);
           privateFile(tokenFile);
           Files.writeString(
               tokenFile,
@@ -345,7 +349,7 @@ public final class ConfigurationStore {
         throw new IllegalStateException(
             "Configuration encryption key is missing; restore it from backup");
       byte[] bytes = new byte[32];
-      new SecureRandom().nextBytes(bytes);
+      RANDOM.nextBytes(bytes);
       privateFile(keyFile);
       Files.writeString(
           keyFile, Base64.getEncoder().encodeToString(bytes), StandardOpenOption.TRUNCATE_EXISTING);
@@ -358,7 +362,7 @@ public final class ConfigurationStore {
   private String encrypt(String name, String value) {
     try {
       byte[] iv = new byte[12];
-      new SecureRandom().nextBytes(iv);
+      RANDOM.nextBytes(iv);
       Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
       cipher.init(
           Cipher.ENCRYPT_MODE, new SecretKeySpec(key(true), "AES"), new GCMParameterSpec(128, iv));

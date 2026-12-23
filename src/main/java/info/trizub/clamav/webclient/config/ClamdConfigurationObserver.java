@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 
 /** Reads mounted files without writing them or reloading ClamD. */
 @Service
-public class ClamdConfigurationObserver {
+public final class ClamdConfigurationObserver {
   private static final long MAX_FILE_BYTES = 1024 * 1024;
   private static final int MAX_INCLUDES = 40;
   private static final int MAX_DEPTH = 6;

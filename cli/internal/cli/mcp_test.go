@@ -381,6 +381,28 @@ func (tr mcpAuthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return tr.base.RoundTrip(copy)
 }
 
+func TestMCPResponsePrivacyOnImplicitWriteAndFlush(t *testing.T) {
+	for _, flush := range []bool{false, true} {
+		recorder := httptest.NewRecorder()
+		w := &mcpResponseWriter{ResponseWriter: recorder}
+		w.Header().Set("Cache-Control", "no-cache, no-transform")
+		if flush {
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := w.Write([]byte("result")); err != nil {
+			t.Fatal(err)
+		}
+		result := recorder.Result()
+		result.Body.Close()
+		if recorder.Flushed != flush || result.StatusCode != http.StatusOK ||
+			result.Header.Get("Cache-Control") != "no-store, no-transform" || recorder.Body.String() != "result" {
+			t.Fatalf("incorrect response after flush=%v", flush)
+		}
+	}
+}
+
 func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 	b, _ := testMCPBridge(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, []endpoint{{7, "Primary", true}}) })
 	token := strings.Repeat("m", 40)
@@ -396,6 +418,7 @@ func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 	}{
 		{"", "", "", 401}, {"wrong", "", "", 401}, {token, "https://attacker.example", "", 403},
 		{token, "null", "", 403}, {token, "", "attacker.example", 403},
+		{token, "", "", 200},
 	} {
 		request, _ := http.NewRequest("POST", server.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}`))
 		request.Header.Set("Content-Type", "application/json")
@@ -416,6 +439,9 @@ func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != test.code {
 			t.Fatalf("HTTP protections: got %d expected %d", response.StatusCode, test.code)
+		}
+		if got := response.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+			t.Fatalf("MCP response %d lacks no-store: %q", response.StatusCode, got)
 		}
 	}
 	for _, version := range []string{"2025-11-25", "2026-07-28"} {

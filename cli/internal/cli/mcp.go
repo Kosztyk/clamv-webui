@@ -434,6 +434,37 @@ func mcpHTTPToken(path string, getenv func(string) string) (string, error) {
 	return token, nil
 }
 
+// The SDK sets its own Cache-Control header. Apply the bridge's privacy policy
+// at the first response write, before any job, path or audit data can be sent.
+type mcpResponseWriter struct {
+	http.ResponseWriter
+	committed bool
+}
+
+func (w *mcpResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *mcpResponseWriter) WriteHeader(status int) {
+	if !w.committed {
+		w.Header().Set("Cache-Control", "no-store, no-transform")
+		w.committed = status >= 200
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *mcpResponseWriter) Write(data []byte) (int, error) {
+	if !w.committed {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *mcpResponseWriter) FlushError() error {
+	if !w.committed {
+		w.WriteHeader(http.StatusOK)
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
 func mcpHTTPHandler(server *mcp.Server, token string, origins []string) (http.Handler, error) {
 	allowed := map[string]bool{}
 	for _, origin := range origins {
@@ -471,6 +502,6 @@ func mcpHTTPHandler(server *mcp.Server, token string, origins []string) (http.Ha
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		sdk.ServeHTTP(w, r)
+		sdk.ServeHTTP(&mcpResponseWriter{ResponseWriter: w}, r)
 	}), nil
 }
