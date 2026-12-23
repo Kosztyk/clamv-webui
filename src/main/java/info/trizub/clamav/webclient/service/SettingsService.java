@@ -81,9 +81,14 @@ public class SettingsService {
       props.putIfAbsent(CLAMAV_SERVICE_PORT_PROPERTY, "3310");
 
       persist();
-    } catch (IOException e) {
-      log.error("Failed to init settings: {}", e.getMessage(), e);
-      props = new Properties();
+    } catch (IOException | SecurityException e) {
+      // Protected recovery prevents an unreadable policy from silently disabling quarantine
+      // or being overwritten with defaults on the next edit.
+      throw new IllegalStateException(
+          "Cannot initialize "
+              + SETTINGS_FILE
+              + ". Check file ownership and read/write permissions on the file and conf directory.",
+          e);
     }
   }
 
