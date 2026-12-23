@@ -691,6 +691,21 @@ jobs:
           python3 scripts/test-rest-browser.py
           python3 scripts/test-native-clamdtop-browser.py
           python3 scripts/check-i18n.py
+          python3 scripts/test_authentication_form_routes.py
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test first-run setup, configuration and session controls against the packaged application
+        run: |
+          mvn -B -ntp -DskipTests package
+          jar="target/clamav-web-client-$(python3 scripts/check-versions.py --print-version).jar"
+          python3 scripts/test_configuration_database_setup.py --jar "$jar"
+          for scenario in direct all_fields consolidation; do
+            python3 "scripts/test_configuration_center_$scenario.py" --jar "$jar"
+          done
+          python3 tools/verify-session-ui.py --jar "$jar"
       - name: Upload Playwright traces
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

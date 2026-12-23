@@ -57,6 +57,13 @@ def main():
         assert not gate.evaluate(sample_needs(selected))
     print('PASS: workflow and gate-selector changes force every security/build/test scope')
 
+    for path in ('scripts/test_configuration_database_setup.py', 'scripts/test_configuration_center_direct.py',
+                 'scripts/test_authentication_form_routes.py', 'tools/verify-session-ui.py',
+                 'tools/verify-session-revocation.py', 'tools/verify-configuration-center.py',
+                 'src/main/resources/configuration-center/catalog.json'):
+        assert selector.classify([path])['browser'], path + ': browser regression suite would be skipped'
+    print('PASS: configuration and session browser tests run when their fixtures or catalog change')
+
     # Python coverage-policy changes must exercise Maven's measured coverage
     # comparison, not just the lightweight static and upgrade checks.
     for control in sorted(selector.JAVA_QUALITY_CONTROLS):
