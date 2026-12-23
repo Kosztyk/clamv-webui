@@ -1,0 +1,119 @@
+name: Build offline copy of ClamAV Web UI 2.1.1 at df312c02
+on:
+  push:
+    branches:
+      - build/offline-df312c02
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tested main commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'df312c026ea4dbd38e9871415814a12584456be3'
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Verify the source and build the server and command-line clients
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "df312c026ea4dbd38e9871415814a12584456be3"
+          test "$(git rev-parse HEAD^{tree})" = "741fef29054eda1598da7c2a48271a355ad60ae1"
+          sha256sum --quiet -c SOURCE_MANIFEST.sha256
+          python3 scripts/check-versions.py
+          python3 scripts/test-clamav-security-floor.py
+          mvn -B -ntp clean verify
+          python3 scripts/check-versions.py --verify-built
+          python3 scripts/issue54-cli-repro.py --out cli/dist
+          git diff --exit-code HEAD
+      - name: Package the exact source, executable JAR and six CLI binaries
+        run: |
+          set -euo pipefail
+          python3 scripts/release-assets.py --tag v2.1.1 --jar-dir target --cli-dir cli/dist --source . --out offline
+          python3 scripts/release-assets.py --verify-only --out offline
+          python3 - <<'PY'
+          import hashlib, json, subprocess, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("offline/clamav-webui-v2.1.1-full-source.zip") as z:
+              assert z.testzip() is None
+              assert z.comment.decode() == "df312c026ea4dbd38e9871415814a12584456be3"
+              prefix = "clamav-webui-v2.1.1/"
+              src = set(subprocess.check_output(["git","ls-files","-z"]).decode().strip("\0").split("\0"))
+              assert {f.filename.removeprefix(prefix) for f in z.infolist() if not f.is_dir()} == src
+              for path in src:
+                  assert z.read(prefix + path) == Path(path).read_bytes(), path
+              print("Verified", len(src), "files in the committed source archive")
+          with zipfile.ZipFile("offline/clamav-web-client-2.1.1.jar") as z:
+              assert z.testzip() is None
+              components = json.loads(Path("docs/security/runtime.cdx.json").read_text())["components"]
+              for suffix in ["core", "el", "websocket"]:
+                  name = "tomcat-embed-" + suffix
+                  path = "BOOT-INF/lib/" + name + "-11.0.30.jar"
+                  assert [p for p in z.namelist() if p.startswith("BOOT-INF/lib/"+name+"-")] == [path]
+                  sums = {h["content"] for x in components if x["name"] == name and x["version"] == "11.0.30" for h in x.get("hashes", []) if h["alg"] == "SHA-256"}
+                  assert hashlib.sha256(z.read(path)).hexdigest() in sums
+              print("Verified embedded Tomcat libraries against the runtime SBOM")
+          PY
+          cd offline
+          sha256sum -c SHA256SUMS
+          cat > README.txt <<'END'
+          ClamAV Web UI 2.1.1, offline build from main at df312c02
+
+          https://github.com/Kosztyk/clamv-webui/commit/df312c026ea4dbd38e9871415814a12584456be3
+          https://github.com/Kosztyk/clamv-webui/actions/runs/51211585531
+
+          This post-release build includes the current source, Java application
+          and six freshly built CLI clients. It has no release signatures.
+          The published v2.1.1 release, tag and container remain unchanged.
+
+          From the extracted directory on Linux run
+
+              sha256sum -c SHA256SUMS
+              unzip clamav-webui-v2.1.1-full-source.zip
+              (cd clamav-webui-v2.1.1 && sha256sum --quiet -c SOURCE_MANIFEST.sha256)
+
+          On macOS use shasum -a 256 in place of sha256sum and omit --quiet.
+          For the CLI on macOS and Linux, make the matching file executable with
+          chmod +x before use. For example, on Linux x86_64 run
+
+              chmod +x clamctl-linux-amd64
+              ./clamctl-linux-amd64 --version
+
+          Start a fresh instance with Java 21 in a new directory
+
+              mkdir webui-state
+              cd webui-state
+              java -jar ../clamav-web-client-2.1.1.jar --server.address=127.0.0.1 --server.port=8080
+
+          Open http://127.0.0.1:8080/setup/ on the same host. Follow README.md
+          in the source ZIP for setup and upgrade guidance. Back up conf, data
+          and the matching database together before any in-place upgrade.
+
+          To build the web client image from the extracted source directory run
+
+              docker build --pull -t clamav-web-client:local .
+
+          The executable JAR needs Java 21. Scanning needs a configured ClamD
+          service and current signatures. Java, clamdtop, ClamD, signature files
+          and Docker layers are separate. Rebuilding requires network access or
+          locally cached build dependencies.
+          END
+          sha256sum README.txt >> SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - name: Save offline ZIP for download
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: clamav-webui-v2.1.1-df312c02-offline
+          path: offline/*
+          if-no-files-found: error
+          retention-days: 90
