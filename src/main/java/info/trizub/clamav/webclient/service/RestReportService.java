@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class RestReportService {
+  private static final int ISO_DATE_LENGTH = "yyyy-MM-dd".length();
   private final RestApiClient client;
 
   public RestReportService(RestApiClient client) {
@@ -57,7 +58,7 @@ public class RestReportService {
   /** Group offset-aware timestamps on the UTC day used by report filters. */
   public static String utcDay(String timestamp) {
     try {
-      if (timestamp.length() == 10) return LocalDate.parse(timestamp).toString();
+      if (timestamp.length() == ISO_DATE_LENGTH) return LocalDate.parse(timestamp).toString();
       return Instant.parse(timestamp).atOffset(ZoneOffset.UTC).toLocalDate().toString();
     } catch (DateTimeException invalid) {
       return "unknown";

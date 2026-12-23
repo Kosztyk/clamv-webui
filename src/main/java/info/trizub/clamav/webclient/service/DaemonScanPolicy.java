@@ -431,7 +431,7 @@ public class DaemonScanPolicy {
         }
         if (outcome.result() instanceof ScanResult.VirusFound viruses) {
           var detections = viruses.getFoundViruses();
-          if (detections == null || detections.isEmpty()) detectionsTruncated = true;
+          if (detections.isEmpty()) detectionsTruncated = true;
           else detections.forEach(this::recordDetection);
         } else if (!(outcome.result() instanceof ScanResult.OK)) {
           failed(outcome.file(), "Unknown daemon scan response");

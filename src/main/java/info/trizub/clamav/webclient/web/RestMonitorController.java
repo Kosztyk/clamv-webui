@@ -32,6 +32,10 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Controller
 public class RestMonitorController {
+  private static final String STATUS_FIELD = "status";
+  private static final String MODE_FIELD = "mode";
+  private static final String REQUEST_ID_FIELD = "request_id";
+
   private final RestApiBridge api;
   private final ObjectMapper mapper;
   private final AuditService audit;
@@ -202,24 +206,16 @@ public class RestMonitorController {
     ArrayNode entries = fetchedJobs("history", params(query));
     ObjectNode report = mapper.createObjectNode();
     report.put("inspectedJobs", entries.size());
-    int clean = 0, infected = 0, failed = 0, pending = 0, unknown = 0;
-    TreeMap<String, Integer> byDay = new TreeMap<>();
+    Map<RestJobOutcome.Kind, Integer> counts = new EnumMap<>(RestJobOutcome.Kind.class);
+    Map<String, Integer> byDay = new TreeMap<>();
     for (JsonNode job : entries) {
-      switch (RestJobOutcome.from(job).kind()) {
-        case CLEAN -> clean++;
-        case INFECTED -> infected++;
-        case FAILED -> failed++;
-        case PENDING -> pending++;
-        case UNKNOWN -> unknown++;
-      }
+      counts.merge(RestJobOutcome.from(job).kind(), 1, Integer::sum);
       String timestamp = value(job, "created_at", "createdAt", "submittedAt");
       byDay.merge(RestReportService.utcDay(timestamp), 1, Integer::sum);
     }
-    report.put("cleanJobs", clean);
-    report.put("infectedJobs", infected);
-    report.put("failedJobs", failed);
-    report.put("pendingJobs", pending);
-    report.put("unknownJobs", unknown);
+    for (RestJobOutcome.Kind kind : RestJobOutcome.Kind.values()) {
+      report.put(kind.name().toLowerCase(Locale.ROOT) + "Jobs", counts.getOrDefault(kind, 0));
+    }
     report.put(
         "scope",
         "Aggregated from the returned external history page (upstream pagination may apply)");
@@ -252,15 +248,15 @@ public class RestMonitorController {
                 : outcome.kind() == RestJobOutcome.Kind.CLEAN ? "false" : "";
         csv.append(csv(value(job, "id", "job_id", "jobId")))
             .append(',')
-            .append(csv(value(job, "status")))
+            .append(csv(value(job, STATUS_FIELD)))
             .append(',')
-            .append(csv(value(job, "mode")))
+            .append(csv(value(job, MODE_FIELD)))
             .append(',')
             .append(infected)
             .append(',')
             .append(csv(value(job, "created_at", "createdAt", "submittedAt")))
             .append(',')
-            .append(csv(value(job, "request_id", "requestId")))
+            .append(csv(value(job, REQUEST_ID_FIELD, "requestId")))
             .append("\r\n");
       }
       bytes = csv.toString().getBytes(StandardCharsets.UTF_8);
@@ -347,18 +343,20 @@ public class RestMonitorController {
   }
 
   private static boolean matches(JsonNode item, Map<String, String> query) {
-    if (!query.getOrDefault("status", "").isBlank()
-        && !query.get("status").equalsIgnoreCase(value(item, "status", "state"))) return false;
-    if (!query.getOrDefault("mode", "").isBlank()
-        && !query.get("mode").equalsIgnoreCase(value(item, "mode"))) return false;
+    if (!query.getOrDefault(STATUS_FIELD, "").isBlank()
+        && !query.get(STATUS_FIELD).equalsIgnoreCase(value(item, STATUS_FIELD, "state")))
+      return false;
+    if (!query.getOrDefault(MODE_FIELD, "").isBlank()
+        && !query.get(MODE_FIELD).equalsIgnoreCase(value(item, MODE_FIELD))) return false;
     if (query.containsKey("infected")) {
       RestJobOutcome outcome = RestJobOutcome.from(item);
       if (Boolean.parseBoolean(query.get("infected"))
           ? !outcome.detected()
           : outcome.kind() != RestJobOutcome.Kind.CLEAN) return false;
     }
-    if (!query.getOrDefault("request_id", "").isBlank()
-        && !query.get("request_id").equals(value(item, "request_id", "requestId"))) return false;
+    if (!query.getOrDefault(REQUEST_ID_FIELD, "").isBlank()
+        && !query.get(REQUEST_ID_FIELD).equals(value(item, REQUEST_ID_FIELD, "requestId")))
+      return false;
     String timestamp =
         value(item, "created_at", "createdAt", "submittedAt", "created", "timestamp");
     if (!query.getOrDefault("from", "").isBlank() || !query.getOrDefault("to", "").isBlank()) {
@@ -404,12 +402,12 @@ public class RestMonitorController {
             "limit",
             "offset",
             "view",
-            "status",
-            "mode",
+            STATUS_FIELD,
+            MODE_FIELD,
             "infected",
             "from",
             "to",
-            "request_id");
+            REQUEST_ID_FIELD);
     Map<String, String> result = new LinkedHashMap<>();
     for (var entry : source.entrySet()) {
       String key = entry.getKey();
@@ -434,7 +432,7 @@ public class RestMonitorController {
           if (!"true".equals(value) && !"false".equals(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid infected filter");
         }
-        case "mode" -> {
+        case MODE_FIELD -> {
           if (!"sync".equals(value) && !"async".equals(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid scan mode");
         }
@@ -442,7 +440,7 @@ public class RestMonitorController {
           if (!"jobs".equals(value) && !"history".equals(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid view");
         }
-        case "status", "request_id" -> {
+        case STATUS_FIELD, REQUEST_ID_FIELD -> {
           if (!value.matches("[A-Za-z0-9._:-]{1,128}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid API filter value");
         }

@@ -19,8 +19,9 @@ public class ClamdConfigurationObserver {
           "(?i).*(password|passwd|secret|token|api.?key|credential|auth|proxyuser|proxypass).*");
   private final String clamdPath, freshclamPath;
   private final boolean discoveryEnabled;
-  private info.trizub.clamav.webclient.service.IntegrationSettingsService integrationSettings;
-  private long bootstrapPollMillis = 30000;
+  private volatile info.trizub.clamav.webclient.service.IntegrationSettingsService
+      integrationSettings;
+  private volatile long bootstrapPollMillis = 30000;
 
   private record Observation(
       View clamd,
@@ -46,8 +47,8 @@ public class ClamdConfigurationObserver {
   public void liveSettings(
       info.trizub.clamav.webclient.service.IntegrationSettingsService settings,
       @Value("${clamav.config.poll-ms:30000}") long pollMillis) {
-    this.integrationSettings = settings;
     this.bootstrapPollMillis = pollMillis;
+    this.integrationSettings = settings;
     refresh();
   }
 

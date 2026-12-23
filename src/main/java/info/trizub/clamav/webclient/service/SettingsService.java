@@ -73,58 +73,18 @@ public class SettingsService {
       migrateLegacyWebhookUrl(
           props, environment == null ? Optional.empty() : ConfigurationSource.store(environment));
 
-      /*
-       * Container environment variables must override values that may already
-       * exist in conf/clamav-web-client.properties.
-       *
-       * The old implementation used putIfAbsent(...), which meant that once
-       * the properties file contained (for example)
-       * app.upload.pathScan.enabled=true, setting
-       * CLAMAV_UPLOAD_PATH_SCAN_ENABLED=false in Docker Compose had no effect.
-       * That forced remote clamd deployments to keep attempting SCAN against a
-       * pathname that exists only in the web container.
-       */
-      // Secure defaults for new installations: uploads can be scanned over
-      // INSTREAM without exposing private files or sharing a filesystem with
-      // clamd. Preserve saved GUI settings on upgrades and honor explicit
-      // deployment overrides; never silently rewrite operator preferences.
-      applyEnvironmentOverride(UPLOAD_PATH_SCAN_ENABLED, ENV_UPLOAD_PATH_SCAN_ENABLED, "false");
-      applyEnvironmentOverride(
-          UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM, ENV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM, "true");
-
-      // Legacy endpoint defaults. These values seed a new default endpoint.
-      // Existing endpoints stored in the database continue to be managed there.
-      applyEnvironmentOverride(CLAMAV_SERVICE_HOST_PROPERTY, ENV_CLAMAV_HOST, "localhost");
-      applyEnvironmentOverride(CLAMAV_SERVICE_PORT_PROPERTY, ENV_CLAMAV_PORT, "3310");
+      // Save defaults only. resolved() applies deployment overrides at read time,
+      // preserving operator preferences when an override is later removed.
+      props.putIfAbsent(UPLOAD_PATH_SCAN_ENABLED, "false");
+      props.putIfAbsent(UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM, "true");
+      props.putIfAbsent(CLAMAV_SERVICE_HOST_PROPERTY, "localhost");
+      props.putIfAbsent(CLAMAV_SERVICE_PORT_PROPERTY, "3310");
 
       persist();
     } catch (IOException e) {
       log.error("Failed to init settings: {}", e.getMessage(), e);
       props = new Properties();
     }
-  }
-
-  /**
-   * Applies container configuration with the following precedence: environment variable ->
-   * persisted property -> application default.
-   */
-  private void applyEnvironmentOverride(
-      String propertyKey, String environmentVariable, String defaultValue) {
-    // Keep the saved GUI value underneath an override. Resolve deployments at read
-    // time, rather than persisting their values into the operator's settings.
-    props.putIfAbsent(propertyKey, defaultValue);
-  }
-
-  // Package-private for focused regression tests.
-  static String resolveEnvironmentOverride(
-      String environmentValue, String persistedValue, String defaultValue) {
-    if (environmentValue != null && !environmentValue.isBlank()) {
-      return environmentValue.trim();
-    }
-    if (persistedValue != null) {
-      return persistedValue;
-    }
-    return defaultValue;
   }
 
   /**
@@ -277,11 +237,10 @@ public class SettingsService {
     } else {
       String alias =
           switch (key) {
-            case "app.upload.pathScan.enabled" -> ENV_UPLOAD_PATH_SCAN_ENABLED;
-            case "app.upload.pathScan.fallbackToInstream" ->
-                ENV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM;
-            case "clamav.service.host" -> ENV_CLAMAV_HOST;
-            case "clamav.service.port" -> ENV_CLAMAV_PORT;
+            case UPLOAD_PATH_SCAN_ENABLED -> ENV_UPLOAD_PATH_SCAN_ENABLED;
+            case UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM -> ENV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM;
+            case CLAMAV_SERVICE_HOST_PROPERTY -> ENV_CLAMAV_HOST;
+            case CLAMAV_SERVICE_PORT_PROPERTY -> ENV_CLAMAV_PORT;
             default -> "";
           };
       String value = alias.isBlank() ? null : System.getenv(alias);
