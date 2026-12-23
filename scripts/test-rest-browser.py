@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Chromium tests for REST job ordering, nested results and tab navigation, without external services."""
+import json
 import os
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -13,7 +14,8 @@ FIXTURE = """
 <section data-rest-jobs data-page-size="25">
 <form data-rest-filters><input name="request_id"><button>Filter</button></form>
 <div data-rest-jobs-message></div><div data-rest-job-table></div><div data-rest-detail hidden></div>
-<button data-rest-analyze>Analyze</button><div data-rest-analytics></div></section>
+<button data-rest-export="csv">CSV</button><button data-rest-export="json">JSON</button>
+<button data-rest-analyze>Analyze</button><div data-rest-report-status></div><div data-rest-analytics></div></section>
 <form data-rest-upload><input type="file" name="files"><button type="submit">Upload</button></form>
 <div data-rest-upload-status></div>
 </main></body></html>
@@ -26,7 +28,10 @@ MOCK = """() => {
     calls.push(url);
     return new Promise(resolve => responses[url] = value => {
       delete responses[url];
-      resolve({ok:true, text:async()=>value, json:async()=>value});
+      if(url.includes('format=csv')) {
+        resolve(new Response(value, {headers: {'Content-Type':'text/csv;charset=UTF-8',
+          'X-Report-Included-Jobs':'2','X-Report-Matching-Retained-Jobs':'3','X-Report-Truncated':'true'}}));
+      } else resolve({ok:true, text:async()=>value, json:async()=>value});
     });
   };
 }"""
@@ -68,10 +73,40 @@ def main():
         expect(detail).to_contain_text("Signature.One, Signature.Two")
         expect(detail).not_to_contain_text("[object Object]")
         page.get_by_text("Analyze", exact=True).click()
-        reply(page, "/rest-monitor/analytics?request_id=current&page=1&page_size=25",
-              {"inspectedJobs": 2, "cleanJobs": 0, "unknownJobs": 2})
-        expect(page.locator("[data-rest-analytics]")).to_contain_text("Unknown2")
+        # Changing a filter invalidates a report in progress.
+        page.locator("input[name=request_id]").fill("next")
+        page.get_by_text("Filter", exact=True).click()
+        reply(page, "/rest-monitor/export?request_id=current&detail=files&format=json", {"included_jobs": 99, "clean_jobs": 99})
+        reply(page, "/rest-monitor/jobs?request_id=next&page=1&page_size=25", {"jobs": []})
+        expect(page.locator("[data-rest-analytics]")).to_be_empty()
+        # Unapplied changes must not affect a report or the next poll.
+        page.locator("input[name=request_id]").fill("not-applied")
+        page.get_by_text("Analyze", exact=True).click()
+        reply(page, "/rest-monitor/export?request_id=next&detail=files&format=json",
+              {"included_jobs": 2, "matching_retained_jobs": 3, "truncated": True,
+               "clean_jobs": 0, "unknown_jobs": 2, "daily": [{"date": "2026-03-01", "total": 2}],
+               "threats": [{"signature": "<b>Signature</b>", "files": 1}]})
+        analytics = page.locator("[data-rest-analytics]")
+        expect(analytics).to_contain_text("Unknown2")
+        expect(analytics).to_contain_text("2026-03-01 UTC")
+        expect(analytics).to_contain_text("<b>Signature</b>")
+        expect(analytics.locator("b")).to_have_count(0)
+        expect(page.locator("[data-rest-report-status]")).to_contain_text("2 of 3 jobs · Partial report")
         print("PASS filters, selection order, zero progress, nested signatures and unknown verdicts")
+
+        for label, path, body in (
+            ("CSV", "/rest-monitor/export?request_id=next&detail=files&format=csv", 'job,signature\r\n1,Test.Signature\r\n'),
+            ("JSON", "/rest-monitor/export?request_id=next&detail=files&format=json",
+             {"included_jobs": 2, "matching_retained_jobs": 3, "truncated": True, "jobs": []}),
+        ):
+            with page.expect_download() as downloaded:
+                page.get_by_text(label, exact=True).click()
+                reply(page, path, body)
+            assert downloaded.value.suggested_filename == "clamav-api-report." + label.lower()
+            payload = downloaded.value.path().read_bytes().decode("utf-8")
+            assert (json.loads(payload) if label == "JSON" else payload) == body
+            expect(page.locator("[data-rest-report-status]")).to_contain_text("Exported 2 of 3 jobs · Partial report")
+        print("PASS CSV and JSON report downloads preserve applied filters and partial coverage")
 
         # Webhook discovery is still pending when the first upload is sent.
         for key in ("first", "second"):

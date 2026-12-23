@@ -104,7 +104,7 @@
     initialized.set(root, reload);
     root.addEventListener('clamav:rest-refresh',()=>{if(document.visibilityState!=='hidden')reload();});
   });}
-  function queryFor(form,page,size) {
+  function filtersFor(form) {
     const query=new URLSearchParams();
     if(form) new FormData(form).forEach((v,k)=>{
       if(!v || (k==='view'))return;
@@ -113,7 +113,7 @@
       }
       query.set(k,String(v));
     });
-    query.set('page',String(page));query.set('page_size',String(size));return query;
+    return query;
   }
   function status(job){return String(first(job,'status','state')||'unknown').toLowerCase();}
   function jobId(job){return String(first(job,'id','job_id','jobId')||'');}
@@ -175,7 +175,18 @@
     const msg=root.querySelector('[data-rest-jobs-message]');const table=root.querySelector('[data-rest-job-table]');
     const pageLabel=root.querySelector('[data-rest-page]');const detail=root.querySelector('[data-rest-detail]');
     let refreshing=false, reloadPending=false, activeJobs=false, lastLoad=0, selectedJob=0;
-    const query=()=>queryFor(form,page,limit);
+    const result=root.querySelector('[data-rest-analytics]');
+    const reportStatus=root.querySelector('[data-rest-report-status]');
+    let filters, route, reportGeneration=0;
+    function applyFilters() {
+      filters=filtersFor(form);
+      route=form?.querySelector('[name=view]')?.value==='history'?'/rest-monitor/history':'/rest-monitor/jobs';
+      page=1;
+      reportGeneration++;
+      result?.replaceChildren();
+      reportStatus?.replaceChildren();
+    }
+    applyFilters();
     async function detailFor(id,preview){
       if(!detail)return;
       const selection = ++selectedJob;
@@ -208,8 +219,10 @@
       refreshing=true;
       lastLoad=Date.now();
       try{
-        const route=form?.querySelector('[name=view]')?.value==='history'?'/rest-monitor/history':'/rest-monitor/jobs';
-        const data=await request(route+'?'+query());
+        const query=new URLSearchParams(filters);
+        query.set('page',String(page));
+        query.set('page_size',String(limit));
+        const data=await request(route+'?'+query);
         if(reloadPending || !root.isConnected)return;
         const list=records(data);
         if(!list) throw new Error('REST API returned an unrecognized history format; no data was discarded');
@@ -243,21 +256,57 @@
       }
     }
     root.addEventListener('clamav:rest-refresh',()=>load(true));
-    form?.addEventListener('submit',e=>{e.preventDefault();page=1;load();});
+    form?.addEventListener('submit',e=>{e.preventDefault();applyFilters();load();});
     root.querySelector('[data-rest-prev]')?.addEventListener('click',()=>{if(page>1){page--;load();}});
     root.querySelector('[data-rest-next]')?.addEventListener('click',()=>{if(page*limit<total){page++;load();}});
-    root.querySelector('[data-rest-analyze]')?.addEventListener('click',async()=>{
-      const result=root.querySelector('[data-rest-analytics]');const statusEl=root.querySelector('[data-rest-report-status]');
-      text(statusEl,'Generating analytics…');result?.replaceChildren();
-      try{const report=await request('/rest-monitor/analytics?'+query());
-        text(statusEl,'Analyzed '+report.inspectedJobs+' jobs · '+(report.scope||''));
-        for(const [label,key] of [['Clean','cleanJobs'],['Infected','infectedJobs'],['Failed','failedJobs'],['Pending','pendingJobs'],['Unknown','unknownJobs']])metric(result,label,report[key]);
-      }catch(e){text(statusEl,e.message);}
-    });
-    root.querySelectorAll('[data-rest-export]').forEach(btn=>btn.addEventListener('click',()=>{
-      const qp=query();qp.set('format',btn.dataset.restExport);
-      window.location.assign('/rest-monitor/export?'+qp.toString());
-    }));
+    function coverage(included,total,partial) {
+      const known=total!=null && total!=='unknown';
+      const counts=known ? included+' of '+total : included;
+      return counts+' jobs'+(partial ? ' · Partial report' : '');
+    }
+    async function report(format) {
+      const generation=++reportGeneration;
+      const current=()=>generation===reportGeneration && root.isConnected;
+      text(reportStatus,format ? 'Preparing download…' : 'Generating analytics…');
+      if(!format)result?.replaceChildren();
+      try {
+        const params=new URLSearchParams(filters);
+        params.set('detail','files');
+        params.set('format',format || 'json');
+        const path='/rest-monitor/export?'+params;
+        let summary, blob;
+        if(format==='csv') {
+          const response=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{Accept:'text/csv'}});
+          if(!response.ok || !response.headers.get('Content-Type')?.toLowerCase().startsWith('text/csv'))
+            throw new Error('CSV export unavailable. Check your session and try again.');
+          const header=key=>response.headers.get('X-Report-'+key);
+          summary=coverage(header('Included-Jobs'),header('Matching-Retained-Jobs'),header('Truncated')==='true');
+          blob=await response.blob();
+        } else {
+          const data=await request(path);
+          if(!current())return;
+          summary=coverage(data.included_jobs,data.matching_retained_jobs,data.truncated);
+          if(!format) {
+            text(reportStatus,'Analyzed '+summary);
+            for(const [label,key] of [['Clean','clean_jobs'],['Infected','infected_jobs'],['Failed','failed_jobs'],['Pending','pending_jobs'],['Unknown','unknown_jobs'],['Files scanned','files_scanned'],['Infected files','infected_files']])
+              metric(result,label,data[key]);
+            for(const day of data.daily || [])metric(result,day.date+' UTC',day.total);
+            for(const threat of data.threats || [])metric(result,threat.signature,threat.files);
+            return;
+          }
+          blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+        }
+        if(!current())return;
+        const link=element('a');
+        link.href=URL.createObjectURL(blob);
+        link.download='clamav-api-report.'+format;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        text(reportStatus,'Exported '+summary);
+      }catch(e){if(current())text(reportStatus,e.message);}
+    }
+    root.querySelector('[data-rest-analyze]')?.addEventListener('click',()=>report());
+    root.querySelectorAll('[data-rest-export]').forEach(btn=>btn.addEventListener('click',()=>report(btn.dataset.restExport)));
     load();const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return;}
       if(document.visibilityState==='hidden')return;
       if(Date.now()-lastLoad >= (activeJobs?5000:30000))load(true);

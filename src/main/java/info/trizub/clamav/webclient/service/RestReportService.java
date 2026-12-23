@@ -65,7 +65,7 @@ public class RestReportService {
     }
   }
 
-  static Map<String, Object> summarize(List<JsonNode> jobs) {
+  public static Map<String, Object> summarize(List<JsonNode> jobs) {
     Map<String, Object> out = new LinkedHashMap<>();
     Map<String, long[]> days = new TreeMap<>();
     Map<String, Long> threats = new TreeMap<>();
@@ -81,7 +81,7 @@ public class RestReportService {
         duration = 0,
         timed = 0;
     for (JsonNode j : jobs) {
-      String day = utcDay(j.path("created_at").asText(""));
+      String day = utcDay(text(j, "created_at", "createdAt", "submittedAt"));
       long[] counts = days.computeIfAbsent(day, k -> new long[6]);
       counts[0]++;
       switch (RestJobOutcome.from(j).kind()) {
@@ -107,13 +107,13 @@ public class RestReportService {
         }
       }
       for (JsonNode f : j.path("files")) {
-        String status = f.path("status").asText();
-        if ("infected".equals(status) || "clean".equals(status)) {
+        RestJobOutcome file = RestJobOutcome.from(f);
+        if (file.detected() || file.kind() == RestJobOutcome.Kind.CLEAN) {
           files++;
           bytes += f.path("size").asLong();
         }
-        if ("infected".equals(status)) infectedFiles++;
-        if ("error".equals(status)) failedFiles++;
+        if (file.detected()) infectedFiles++;
+        if (file.kind() == RestJobOutcome.Kind.FAILED) failedFiles++;
         Set<String> names = new HashSet<>();
         for (JsonNode v : f.path("result").path("viruses")) names.add(v.asText());
         for (String v : names) threats.merge(v, 1L, Long::sum);
@@ -185,13 +185,13 @@ public class RestReportService {
         List<String> row =
             List.of(
                 "REST API",
-                j.path("id").asText(""),
-                j.path("request_id").asText(""),
-                j.path("created_at").asText(""),
-                j.path("finished_at").asText(""),
-                j.path("status").asText(""),
+                text(j, "id", "job_id", "jobId"),
+                text(j, "request_id", "requestId"),
+                text(j, "created_at", "createdAt", "submittedAt"),
+                text(j, "finished_at", "finishedAt"),
+                text(j, "status", "state"),
                 j.path("verdict").asText(""),
-                f.path("name").asText(""),
+                text(f, "name", "filename", "file_name"),
                 f.path("size").asText(""),
                 f.path("status").asText(""),
                 String.join("; ", signatures),
@@ -204,6 +204,11 @@ public class RestReportService {
             .append("\r\n");
       }
     return csv.toString();
+  }
+
+  public static String text(JsonNode node, String... fields) {
+    for (String field : fields) if (node.hasNonNull(field)) return node.path(field).asText("");
+    return "";
   }
 
   static String cell(String value) {

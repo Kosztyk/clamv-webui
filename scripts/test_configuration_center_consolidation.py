@@ -169,14 +169,37 @@ def main():
                 page.get_by_label('Local administrator password',exact=True).fill(smoke.ADMIN_PASSWORD)
                 page.get_by_role('button',name='Apply reviewed changes',exact=True).click();expect(page.get_by_role('dialog')).to_have_count(0)
                 expect(page.locator('.cc-restart')).to_contain_text('Read timeout')
-                response=context.request.get(app.base+'/actuator/prometheus',headers={'Authorization':'Bearer '+token})
-                check(response.status==200,'Generated scrape token applies live after reviewed administrator verification')
-                csrf=page.locator('meta[name="_csrf"]').get_attribute('content')
-                before=context.request.get(app.base+'/admin/configuration-center/api/view').json()['version']
+                # The scraper has its own credentials and must work without the administrator session.
+                scraper=runtime.request.new_context()
+                try:
+                    response=scraper.get(app.base+'/actuator/prometheus',headers={'Authorization':'Bearer '+token})
+                    check(response.status==200,'Generated scrape token applies live after reviewed administrator verification')
+                finally:
+                    scraper.dispose()
+                def admin_request(path,method='GET'):
+                    # Chromium supports Secure cookies on loopback. A separate HTTP client
+                    # can discard that session before the direct-HTTP option takes effect.
+                    return page.evaluate("""async ([url,method]) => {
+                      const options={method, credentials:'same-origin', redirect:'error', cache:'no-store'};
+                      if(method==='POST'){
+                        options.headers={[document.querySelector('meta[name="_csrf_header"]').content]:
+                            document.querySelector('meta[name="_csrf"]').content};
+                        options.body=new URLSearchParams({secret:'retired-payload'});
+                      }
+                      const response=await fetch(url,options);
+                      if (!response.headers.get('content-type')?.includes('application/json'))
+                          throw Error('Expected JSON for '+url+' (HTTP '+response.status+')');
+                      return [response.status,await response.json()];
+                    }""",[app.base+path,method])
+                def current_view():
+                    status,view=admin_request('/admin/configuration-center/api/view')
+                    assert status==200 and 'version' in view, f'Configuration view unavailable (HTTP {status})'
+                    return view
+                before=current_view()['version']
                 for path in ['/admin/settings','/admin/configuration/settings','/admin/integrations/prometheus','/admin/settings/authentication/ldap/save','/admin/settings/authentication/oidc/test']:
-                    response=context.request.post(app.base+path,form={'secret':'retired-payload'},headers={'X-CSRF-TOKEN':csrf})
-                    assert response.status==409 and response.json()['saved'] is False
-                after=context.request.get(app.base+'/admin/configuration-center/api/view').json()['version']
+                    status,result=admin_request(path,'POST')
+                    assert status==409 and result['saved'] is False, (path,status)
+                after=current_view()['version']
                 check(before==after,'All retired save/test paths reject changes without altering the central revision')
                 for path in ['/admin/configuration','/admin/integrations']:
                     page.goto(app.base+path);assert page.locator('.app-content form,.app-content input,.app-content select').count()==0
@@ -185,7 +208,7 @@ def main():
                 check(page.locator('.app-content tbody tr').first.locator('form').count()==0,'Default engine has no second editor on the endpoint resource page')
                 app.close();app=start();login();page.goto(app.base+'/admin/configuration-center?section=ldap')
                 expect(page.get_by_role('tab',name='Identity & API',exact=True)).to_have_attribute('aria-selected','true')
-                view=context.request.get(app.base+'/admin/configuration-center/api/view').json()
+                view=current_view()
                 fields={field['definition']['key']:field for field in view['fields']}
                 check(fields['clamav.identity.ldap.read-timeout-millis']['value']=='8000' and not fields['clamav.identity.ldap.read-timeout-millis']['pendingRestart'],'Changed LDAP limit activates after real process recreation')
                 check(all(fields['clamav.identity.ldap.'+suffix]['value']==expected for suffix,expected in [('manager-dn',LEGACY['managerDn']),('group-member-attribute','uniqueMember'),('group-name-attribute','displayName'),('max-nested-depth','4'),('referrals','throw')]) and fields['clamav.identity.ldap.manager-password']['configured'],'Partial central edits preserve the remaining legacy LDAP settings and encrypted credential after restart')
@@ -215,15 +238,16 @@ def main():
                     assert any(url.startswith(origin+'/') for origin in origins),url
                 check(not any(LEGACY_SECRET in payload for payload in payloads),'Retained legacy secret is never returned to or resubmitted by the browser')
                 def fail(route):route.fulfill(status=503,content_type='text/plain',body='Temporary fixture outage')
-                page.route('**/jobs/table',fail)
+                table_url=re.compile(re.escape(app.base)+r'/jobs/table(?:\?.*)?$')
+                page.route(table_url,fail)
                 expect(page.locator('[data-jobs-refresh-status]')).to_contain_text('Retrying automatically',timeout=12000)
                 check(page.locator('tr[data-job-status="FINISHED"]').count()==3,'A temporary refresh error keeps the last completed results visible')
-                page.unroute('**/jobs/table',fail)
+                page.unroute(table_url,fail)
                 expect(page.locator('[data-jobs-refresh-status]')).to_contain_text('Updates automatically',timeout=12000)
                 check(True,'Automatic refresh recovers after the temporary endpoint failure')
                 page.get_by_role('link',name='Configuration center',exact=True).click();page.wait_for_url('**/admin/configuration-center')
-                page.wait_for_timeout(500);reads=sum(url.endswith('/jobs/table') for url in requests);page.wait_for_timeout(5500)
-                check(sum(url.endswith('/jobs/table') for url in requests)==reads,'Leaving Scan Jobs stops its polling during tab navigation')
+                page.wait_for_timeout(500);reads=sum(bool(table_url.fullmatch(url)) for url in requests);page.wait_for_timeout(5500)
+                check(reads>0 and sum(bool(table_url.fullmatch(url)) for url in requests)==reads,'Leaving Scan Jobs stops its polling during tab navigation')
                 reads=sum(url.endswith('/jobs') for url in requests)
                 page.locator('aside a[href$="/jobs"]').click();page.wait_for_url('**/jobs')
                 expect(page.locator('tr[data-job-status="FINISHED"]')).to_have_count(3)
