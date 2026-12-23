@@ -88,13 +88,16 @@ def classify(paths: list[str]) -> dict[str, bool]:
         if (p.startswith(('Dockerfile', 'docker-compose', 'examples/compose/'))
                 or p in {'.dockerignore', '.env.example', 'docker-entrypoint.sh'}):
             result['docker'] = True
-        if p == PACKAGED_MANUAL or p.startswith(('src/main/resources/static/', 'src/main/resources/templates/')):
+        if (p in {PACKAGED_MANUAL, 'tools/verify-session-ui.py', 'tools/verify-session-revocation.py',
+                  'tools/verify-configuration-center.py', 'scripts/test_authentication_form_routes.py'}
+                or p.startswith(('src/main/resources/static/', 'src/main/resources/templates/',
+                                 'src/main/resources/configuration-center/'))):
             result['browser'] = True
         if p.startswith('scripts/'):
             lower = p.lower()
             if 'clamctl' in lower or 'mcp' in lower or 'issue54' in lower:
                 result['cli'] = True
-            if any(t in lower for t in ('browser', 'playwright', 'configuration_center', 'check-i18n')):
+            if any(t in lower for t in ('browser', 'playwright', 'test_configuration_', 'configuration_center', 'check-i18n')):
                 result['browser'] = True
             if any(t in lower for t in ('smoke', 'docker', 'issue37', 'issue36')):
                 result['docker'] = True

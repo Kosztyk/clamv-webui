@@ -2,9 +2,6 @@
   const MAIN_SEL = 'main.app-main';
   const TAB_SEL = '.tabs .tab-link';
   const PROGRESS_SEL = '#pjaxProgress';
-  const CACHE_TTL_MS = 30_000;
-
-  const cache = new Map(); // path -> { html, title, ts }
   let inFlight = null; // AbortController
 
   function sameOrigin(url) {
@@ -47,20 +44,6 @@
     p.classList.toggle('is-active', !!on);
   }
 
-  function cacheable(path) {
-    // Administrative state and live jobs must be fetched on every visit, also
-    // when the application is deployed under a servlet context prefix.
-    return !/(?:^|\/)(?:admin|jobs)(?:\/|$)/.test(path);
-  }
-
-  function getCached(path) {
-    if (!cacheable(path)) return null;
-    const item = cache.get(path);
-    if (!item) return null;
-    if ((Date.now() - item.ts) > CACHE_TTL_MS) { cache.delete(path); return null; }
-    return item;
-  }
-
   async function fetchPage(url, signal) {
     const res = await fetch(url, {
       method: 'GET',
@@ -69,7 +52,7 @@
       credentials: 'same-origin',
       signal
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (res.redirected || !res.ok) throw new Error(`HTTP ${res.status}`);
     const html = await res.text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const newMain = doc.querySelector(MAIN_SEL);
@@ -81,12 +64,15 @@
     };
   }
 
-  function swapIntoMain(main, payload) {
+  function swapIntoMain(main, payload, request, url, push) {
     // Keep current content visible until swap, lock height to prevent jump.
     const rect = main.getBoundingClientRect();
     main.style.setProperty('--main-min-height', `${Math.max(200, rect.height)}px`);
 
     const apply = () => {
+      // View transitions run asynchronously. A newer click may already own the page.
+      if (request.signal.aborted) return;
+      if (push) history.pushState({ pjax: true }, '', url);
       main.innerHTML = payload.html;
       if (payload.title) document.title = payload.title;
 
@@ -117,31 +103,21 @@
     setLoadingTab(targetPath, true);
     showProgress(true);
 
-    // Abort previous fetch (fast user clicking)
-    try { if (inFlight) inFlight.abort(); } catch {}
-    inFlight = new AbortController();
-
-    const cached = getCached(targetPath);
-    if (cached) {
-      if (push) history.pushState({ pjax: true }, '', url);
-      swapIntoMain(main, cached);
-      setLoadingTab(targetPath, false);
-      showProgress(false);
-      return;
-    }
-
+    // All tabs contain live or account-specific data. Fetch on demand and let
+    // the most recent navigation own the content, history and progress state.
+    inFlight?.abort();
+    const request = new AbortController();
+    inFlight = request;
     try {
-      const payload = await fetchPage(url, inFlight.signal);
-      if (cacheable(targetPath)) cache.set(targetPath, { ...payload, ts: Date.now() });
-      if (push) history.pushState({ pjax: true }, '', url);
-      swapIntoMain(main, payload);
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-      window.location.href = url;
-      return;
+      const payload = await fetchPage(url, request.signal);
+      if (!request.signal.aborted) swapIntoMain(main, payload, request, url, push);
+    } catch {
+      if (!request.signal.aborted) window.location.href = url;
     } finally {
-      setLoadingTab(targetPath, false);
-      showProgress(false);
+      if (request === inFlight) {
+        setLoadingTab(targetPath, false);
+        showProgress(false);
+      }
     }
   }
 
@@ -161,37 +137,8 @@
     navigate(href, { push: true });
   }
 
-  async function prefetch(href) {
-    if (!href || !sameOrigin(href)) return;
-    const path = pathOf(href);
-    if (!path || !cacheable(path)) return;
-    if (getCached(path)) return;
-
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), 3000);
-    try {
-      const payload = await fetchPage(href, ac.signal);
-      cache.set(path, { ...payload, ts: Date.now() });
-    } catch {}
-    finally { clearTimeout(t); }
-  }
-
-  function bindPrefetch() {
-    document.querySelectorAll(TAB_SEL).forEach(a => {
-      const href = a.getAttribute('href');
-      a.addEventListener('mouseenter', () => prefetch(href), { passive: true });
-      a.addEventListener('touchstart', () => prefetch(href), { passive: true });
-    });
-
-    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 600));
-    idle(() => {
-      document.querySelectorAll(TAB_SEL).forEach(a => prefetch(a.getAttribute('href')));
-    });
-  }
-
   window.addEventListener('click', onClick, true);
   window.addEventListener('popstate', () => navigate(window.location.href, { push: false }));
 
   setActiveTabs(window.location.pathname);
-  bindPrefetch();
 })();

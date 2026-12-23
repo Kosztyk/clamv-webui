@@ -349,11 +349,13 @@ public class ScanExecutionService implements SmartLifecycle {
       cancelling = true;
       int interrupted = pool.shutdownNow().size();
       log.warn(
-          "Scan shutdown grace expired; interrupted active workers; {} pending tasks remain durable",
+          "Scan shutdown grace expired; interrupted active workers; {} pending tasks remain"
+              + " durable",
           interrupted);
       if (!pool.awaitTermination(shutdownForceSeconds, TimeUnit.SECONDS))
         log.warn(
-            "Scan workers did not stop after forced cancellation; JVM may exit while clamd I/O is blocked. RUNNING jobs will be recovered on restart");
+            "Scan workers did not stop after forced cancellation; JVM may exit while clamd I/O is"
+                + " blocked. RUNNING jobs will be recovered on restart");
     } catch (InterruptedException ex) {
       cancelling = true;
       pool.shutdownNow();
@@ -433,11 +435,11 @@ public class ScanExecutionService implements SmartLifecycle {
             String message =
                 "Path-based upload scan failed for "
                     + stored
-                    + ". "
-                    + "Native clamdtop can show filenames only when clamd receives a SCAN/MULTISCAN path "
-                    + "and the clamd process can read that exact path. Configure a secure read-only "
-                    + "upload-only mount with matching file ownership, or enable INSTREAM fallback "
-                    + "to keep old INSTREAM behavior. Details: "
+                    + ". Native clamdtop can show filenames only when clamd receives a"
+                    + " SCAN/MULTISCAN path and the clamd process can read that exact path."
+                    + " Configure a secure read-only upload-only mount with matching file"
+                    + " ownership, or enable INSTREAM fallback to keep old INSTREAM behavior."
+                    + " Details: "
                     + pathScanError.getMessage();
 
             if (!settings.uploadPathScanFallbackToInstream()) {
@@ -477,12 +479,15 @@ public class ScanExecutionService implements SmartLifecycle {
             job.getType(),
             report.result(),
             null,
-            report.failureSummary(),
+            DetectionReportLimiter.joinWarnings(
+                report.failureSummary(),
+                report.detectionsTruncated() ? DetectionReportLimiter.WARNING : null),
             target,
             scanTargetWasDirectory);
         if (report.partial())
           log.warn(
-              "Directory job {} completed with {} unreadable or unscannable entries; {} successfully scanned",
+              "Directory job {} completed with {} unreadable or unscannable entries; {}"
+                  + " successfully scanned",
               jobId,
               report.failedFiles(),
               report.scannedFiles());
@@ -636,12 +641,7 @@ public class ScanExecutionService implements SmartLifecycle {
         }
       }
 
-      String warning =
-          partialWarning == null
-              ? quarantineWarning
-              : quarantineWarning == null
-                  ? partialWarning
-                  : partialWarning + "\n" + quarantineWarning;
+      String warning = DetectionReportLimiter.joinWarnings(partialWarning, quarantineWarning);
       finishFound(jobId, found, quarantinePath, warning);
       log.debug("Job {} finished VIRUS_FOUND", jobId);
       notifyIfNeeded(jobId);

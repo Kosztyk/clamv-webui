@@ -22,6 +22,10 @@ public final class AtomicPropertiesFile {
         // Another startup process created this file.
       }
     }
+    // A missing file bind mount can appear as a directory. Never chmod it like a private file.
+    if (!Files.isRegularFile(path)) {
+      throw new IOException("Expected a regular settings file at " + path);
+    }
     ownerOnly(path);
     Properties props = new Properties();
     try (InputStream in = Files.newInputStream(path)) {

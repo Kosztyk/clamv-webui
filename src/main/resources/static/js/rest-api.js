@@ -1,6 +1,6 @@
 /* External REST API UI. Authenticated same-origin proxy only; no external API keys in the browser. */
 (() => {
-  const initialized = new WeakSet();
+  const initialized = new WeakMap();
   const text = (el, value) => { if (el) el.textContent = value == null || value === '' ? '—' : String(value); };
   const element = (tag, value, className) => {
     const node = document.createElement(tag);
@@ -8,6 +8,15 @@
     if (value !== undefined) text(node, value);
     return node;
   };
+  // Delegate once so detached reports do not retain their tables and file details.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshReports();
+  });
+  function refreshReports() {
+    for (const selector of ['[data-rest-summary]', '[data-rest-jobs]']) {
+      document.querySelectorAll(selector).forEach(root => initialized.get(root)?.());
+    }
+  }
   function csrf() {
     const name = document.querySelector('meta[name="_csrf_header"]')?.content;
     const token = document.querySelector('meta[name="_csrf"]')?.content;
@@ -77,7 +86,7 @@
     text(root.querySelector('[data-rest-raw]'),JSON.stringify(stats,null,2));
   }
   function bindSummaries() {document.querySelectorAll('[data-rest-summary]').forEach(root=>{
-    if(initialized.has(root))return;initialized.add(root);
+    if(initialized.has(root))return;
     let active=false,lastReload=0,loading=false;
     async function reload(){if(loading)return;loading=true;lastReload=Date.now();
       try {const data=await request('/rest-monitor/summary');renderSummary(root,data);
@@ -92,10 +101,10 @@
       if(document.visibilityState==='hidden')return;
       if(Date.now()-lastReload >= (active?10000:30000))reload();
     },10000);
-    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && root.isConnected)reload();});
+    initialized.set(root, reload);
     root.addEventListener('clamav:rest-refresh',()=>{if(document.visibilityState!=='hidden')reload();});
   });}
-  function queryFor(form,page,size) {
+  function filtersFor(form) {
     const query=new URLSearchParams();
     if(form) new FormData(form).forEach((v,k)=>{
       if(!v || (k==='view'))return;
@@ -104,12 +113,24 @@
       }
       query.set(k,String(v));
     });
-    query.set('page',String(page));query.set('page_size',String(size));return query;
+    return query;
   }
   function status(job){return String(first(job,'status','state')||'unknown').toLowerCase();}
   function jobId(job){return String(first(job,'id','job_id','jobId')||'');}
-  function infected(job){return job.infected===true||Number(first(job,'infected_count','infectedCount'))>0||/infect|virus|found/i.test(String(first(job,'verdict','result')||''));}
-  function finished(job){return /complet|finish|fail|error|cancel|done|success/i.test(status(job));}
+  function verdict(job) {
+    const result = job.result && typeof job.result === 'object' ? job.result : {};
+    const label = first(job,'verdict') || (typeof job.result === 'string' ? job.result : result.verdict);
+    if (job.infected === true || job.isInfected === true || result.isInfected === true ||
+        Number(first(job,'infected_count','infectedCount')) > 0 || result.viruses?.length) return 'infected';
+    return label || '';
+  }
+  function finished(job) {
+    return /^(completed?|finished|failed|failure|error|cancelled|canceled|done|success|succeeded|aborted|timed[_ -]?out|partial)$/i.test(status(job).trim());
+  }
+  function fileCount(job, ...keys) {
+    const count = first(job,...keys);
+    return count === '' ? first(job.progress,...keys) : count;
+  }
   function formatTime(value){if(!value)return '—';const date=new Date(value);return isNaN(date.getTime())?String(value):date.toLocaleString(document.documentElement.lang || 'en');}
   function renderFiles(target, raw) {
     const data=unwrap(raw);const source=data?.job||data;
@@ -123,9 +144,14 @@
     const body=element('tbody');
     files.forEach(file=>{
       const row=element('tr');
-      [first(file,'filename','file_name','name','path'),first(file,'verdict','status','result'),
-       first(file,'virus','virus_name','signature','detection','detected'), first(file,'error','message')]
-       .forEach(value=>row.append(element('td',value)));
+      const names = first(file.result,'viruses','signatures') || first(file,'viruses','virus','virus_name','signature','detection','detected');
+      [first(file,'filename','file_name','name','path'),verdict(file) || first(file,'status'),
+       Array.isArray(names) ? names.join(', ') : names, first(file,'error','message')]
+       .forEach(value=>{
+         const cell=element('td',value);
+         cell.setAttribute('data-i18n-ignore','');
+         row.append(cell);
+       });
       body.append(row);
     });table.append(body);target.append(table);return true;
   }
@@ -135,45 +161,74 @@
     const header=element('div',undefined,'rest-detail-header');
     header.append(element('h3','Job '+(jobId(value)||'details')));
     const pill=element('span',status(value), 'rest-job-status');header.append(pill);target.append(header);
-    const description=element('p',`Status: ${status(value)} · Verdict: ${first(value,'verdict','result')||'pending'} · Completed files: ${first(value,'completed_files','files_completed','completedFiles')||'—'}`);
+    const count=fileCount(value,'completed_files','files_completed','completedFiles');
+    const description=element('p',`Status: ${status(value)} · Verdict: ${verdict(value) || (finished(value) ? 'unknown' : 'pending')} · Completed files: ${count === '' ? '—' : count}`);
     target.append(description);
     const files=renderFiles(target,value);
     if(!files) {const rawBox=element('details');rawBox.append(element('summary','Full job details'),element('pre',JSON.stringify(value,null,2)));target.append(rawBox);}
     return value;
   }
   function bindJobs() {document.querySelectorAll('[data-rest-jobs]').forEach(root=>{
-    if(initialized.has(root))return;initialized.add(root);
+    if(initialized.has(root))return;
     let page=1, total=0;const limit=Number(root.dataset.pageSize)||25;
     const form=root.querySelector('[data-rest-filters]');
     const msg=root.querySelector('[data-rest-jobs-message]');const table=root.querySelector('[data-rest-job-table]');
     const pageLabel=root.querySelector('[data-rest-page]');const detail=root.querySelector('[data-rest-detail]');
-    let refreshing=false, activeJobs=false, lastLoad=0;
-    const query=()=>queryFor(form,page,limit);
+    let refreshing=false, reloadPending=false, activeJobs=false, lastLoad=0, selectedJob=0;
+    const result=root.querySelector('[data-rest-analytics]');
+    const reportStatus=root.querySelector('[data-rest-report-status]');
+    let filters, route, reportGeneration=0;
+    function applyFilters() {
+      filters=filtersFor(form);
+      route=form?.querySelector('[name=view]')?.value==='history'?'/rest-monitor/history':'/rest-monitor/jobs';
+      page=1;
+      reportGeneration++;
+      result?.replaceChildren();
+      reportStatus?.replaceChildren();
+    }
+    applyFilters();
     async function detailFor(id,preview){
       if(!detail)return;
+      const selection = ++selectedJob;
+      detail.hidden=true;
       try {
-        const value=await request('/rest-monitor/jobs/'+encodeURIComponent(id));showJob(detail,value);
+        const value=await request('/rest-monitor/jobs/'+encodeURIComponent(id));
+        if(selection!==selectedJob)return;
+        showJob(detail,value);
         const actions=element('div',undefined,'rest-actions');
         for(const [label,suffix] of [['Progress','progress'],['Webhook','webhook']]) {
           const btn=element('button',label,'btn btn-outline-light btn-sm');btn.type='button';btn.addEventListener('click',async()=>{
-            try{const data=await request('/rest-monitor/jobs/'+encodeURIComponent(id)+'/'+suffix);const pre=element('pre',JSON.stringify(data,null,2));detail.append(pre);}
-            catch(e){detail.append(element('p',e.message,'rest-error'));}
+            try{const data=await request('/rest-monitor/jobs/'+encodeURIComponent(id)+'/'+suffix);const pre=element('pre',JSON.stringify(data,null,2));if(selection===selectedJob)detail.append(pre);}
+            catch(e){if(selection===selectedJob)detail.append(element('p',e.message,'rest-error'));}
           });actions.append(btn);
         }
         const retry=element('button','Retry webhook','btn btn-outline-light btn-sm');retry.type='button';
         retry.addEventListener('click',async()=>{
-          try{await request('/rest-monitor/jobs/'+encodeURIComponent(id)+'/webhook/retry',{method:'POST',headers:csrf()});detail.append(element('p','Webhook retry accepted'));}
-          catch(e){detail.append(element('p',e.message,'rest-error'));}
+          try{await request('/rest-monitor/jobs/'+encodeURIComponent(id)+'/webhook/retry',{method:'POST',headers:csrf()});if(selection===selectedJob)detail.append(element('p','Webhook retry accepted'));}
+          catch(e){if(selection===selectedJob)detail.append(element('p',e.message,'rest-error'));}
         });actions.append(retry);detail.append(actions);
-      }catch(e){showJob(detail,preview||{id});detail.append(element('p','Unable to load details: '+e.message,'rest-error'));}
+      }catch(e){if(selection!==selectedJob)return;showJob(detail,preview||{id});detail.append(element('p','Unable to load details: '+e.message,'rest-error'));}
     }
-    async function load(silent=false){if(refreshing)return;refreshing=true;lastLoad=Date.now();if(!silent)text(msg,'Loading API jobs…');
+    async function load(silent=false){
+      if(!silent){
+        selectedJob++;
+        if(detail)detail.hidden=true;
+        text(msg,'Loading API jobs…');
+      }
+      if(refreshing){if(!silent)reloadPending=true;return;}
+      refreshing=true;
+      lastLoad=Date.now();
       try{
-        const route=form?.querySelector('[name=view]')?.value==='history'?'/rest-monitor/history':'/rest-monitor/jobs';
-        const data=await request(route+'?'+query());const list=records(data);
+        const query=new URLSearchParams(filters);
+        query.set('page',String(page));
+        query.set('page_size',String(limit));
+        const data=await request(route+'?'+query);
+        if(reloadPending || !root.isConnected)return;
+        const list=records(data);
         if(!list) throw new Error('REST API returned an unrecognized history format; no data was discarded');
         total=Number(data.total ?? list.length);
-        activeJobs=list.some(job=>!/complet|finish|fail|error|cancel|done|success/i.test(status(job)));
+        activeJobs=list.some(job=>!finished(job));
+        msg?.classList.remove?.('rest-error');
         table?.replaceChildren();
         if(!list.length) text(msg,'No matching API jobs');else text(msg,`Showing ${(page-1)*limit+1}–${(page-1)*limit+list.length} of ${total} jobs`);
         text(pageLabel,`Page ${page} · ${total} jobs`);
@@ -186,51 +241,92 @@
           const row=element('tr');const id=jobId(job);const cell=element('td');
           const btn=element('button',id||'Details','rest-job-link');btn.type='button';
           btn.addEventListener('click',()=>detailFor(id,job));cell.append(btn);row.append(cell);
-          const progress=first(job,'files_completed','completed_files','completedFiles');
-          const all=first(job,'files_total','total_files','totalFiles');
+          const progress=fileCount(job,'files_completed','completed_files','completedFiles');
+          const all=fileCount(job,'files_total','total_files','totalFiles');
           [formatTime(first(job,'created_at','createdAt','created','submittedAt')),status(job),
-            first(job,'verdict','result')||(infected(job)?'infected':'—'),
+            verdict(job)||'—',
             all!==''?`${progress||0}/${all}`:progress,first(job,'request_id','requestId')]
           .forEach(v=>row.append(element('td',v)));
           tbody.append(row);
         });t.append(tbody);scroll.append(t);table.append(scroll);
-      }catch(e){text(msg,e.message);msg?.classList.add('rest-error');}
-      finally{refreshing=false;}
+      }catch(e){if(!reloadPending){text(msg,e.message);msg?.classList.add('rest-error');}}
+      finally{
+        refreshing=false;
+        if(reloadPending && root.isConnected){reloadPending=false;load();}
+      }
     }
     root.addEventListener('clamav:rest-refresh',()=>load(true));
-    form?.addEventListener('submit',e=>{e.preventDefault();page=1;load();});
+    form?.addEventListener('submit',e=>{e.preventDefault();applyFilters();load();});
     root.querySelector('[data-rest-prev]')?.addEventListener('click',()=>{if(page>1){page--;load();}});
     root.querySelector('[data-rest-next]')?.addEventListener('click',()=>{if(page*limit<total){page++;load();}});
-    root.querySelector('[data-rest-analyze]')?.addEventListener('click',async()=>{
-      const result=root.querySelector('[data-rest-analytics]');const statusEl=root.querySelector('[data-rest-report-status]');
-      text(statusEl,'Generating analytics…');result?.replaceChildren();
-      try{const report=await request('/rest-monitor/analytics?'+query());
-        text(statusEl,'Analyzed '+report.inspectedJobs+' jobs · '+(report.scope||''));
-        for(const [label,key] of [['Clean','cleanJobs'],['Infected','infectedJobs'],['Failed','failedJobs'],['Pending','pendingJobs']])metric(result,label,report[key]);
-      }catch(e){text(statusEl,e.message);}
-    });
-    root.querySelectorAll('[data-rest-export]').forEach(btn=>btn.addEventListener('click',()=>{
-      const qp=query();qp.set('format',btn.dataset.restExport);
-      window.location.assign('/rest-monitor/export?'+qp.toString());
-    }));
+    function coverage(included,total,partial) {
+      const known=total!=null && total!=='unknown';
+      const counts=known ? included+' of '+total : included;
+      return counts+' jobs'+(partial ? ' · Partial report' : '');
+    }
+    async function report(format) {
+      const generation=++reportGeneration;
+      const current=()=>generation===reportGeneration && root.isConnected;
+      text(reportStatus,format ? 'Preparing download…' : 'Generating analytics…');
+      if(!format)result?.replaceChildren();
+      try {
+        const params=new URLSearchParams(filters);
+        params.set('detail','files');
+        params.set('format',format || 'json');
+        const path='/rest-monitor/export?'+params;
+        let summary, blob;
+        if(format==='csv') {
+          const response=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{Accept:'text/csv'}});
+          if(!response.ok || !response.headers.get('Content-Type')?.toLowerCase().startsWith('text/csv'))
+            throw new Error('CSV export unavailable. Check your session and try again.');
+          const header=key=>response.headers.get('X-Report-'+key);
+          summary=coverage(header('Included-Jobs'),header('Matching-Retained-Jobs'),header('Truncated')==='true');
+          blob=await response.blob();
+        } else {
+          const data=await request(path);
+          if(!current())return;
+          summary=coverage(data.included_jobs,data.matching_retained_jobs,data.truncated);
+          if(!format) {
+            text(reportStatus,'Analyzed '+summary);
+            for(const [label,key] of [['Clean','clean_jobs'],['Infected','infected_jobs'],['Failed','failed_jobs'],['Pending','pending_jobs'],['Unknown','unknown_jobs'],['Files scanned','files_scanned'],['Infected files','infected_files']])
+              metric(result,label,data[key]);
+            for(const day of data.daily || [])metric(result,day.date+' UTC',day.total);
+            for(const threat of data.threats || [])metric(result,threat.signature,threat.files);
+            return;
+          }
+          blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+        }
+        if(!current())return;
+        const link=element('a');
+        link.href=URL.createObjectURL(blob);
+        link.download='clamav-api-report.'+format;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        text(reportStatus,'Exported '+summary);
+      }catch(e){if(current())text(reportStatus,e.message);}
+    }
+    root.querySelector('[data-rest-analyze]')?.addEventListener('click',()=>report());
+    root.querySelectorAll('[data-rest-export]').forEach(btn=>btn.addEventListener('click',()=>report(btn.dataset.restExport)));
     load();const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return;}
       if(document.visibilityState==='hidden')return;
       if(Date.now()-lastLoad >= (activeJobs?5000:30000))load(true);
     },5000);
-    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && root.isConnected)load(true);});
+    initialized.set(root, () => load(true));
   });}
   function bindUploads() {document.querySelectorAll('form[data-rest-upload]').forEach(async form=>{
-    if(initialized.has(form))return;initialized.add(form);
+    if(initialized.has(form))return;initialized.set(form, null);
     const state=form.parentElement?.querySelector('[data-rest-upload-status]');const hooks=form.querySelector('[data-rest-webhooks]');
     const outcome=element('div',undefined,'rest-upload-outcome');state?.after(outcome);
-    try {const hooksData=await request('/rest-monitor/webhooks');
+    // Webhook discovery must never delay binding the upload form.
+    request('/rest-monitor/webhooks').then(hooksData=>{
       (records(hooksData)||[]).forEach(item=>{const id=first(item,'id','webhook_id','webhookId');if(!id)return;
         const option=element('option',first(item,'name','label')||id);option.value=id;hooks?.append(option);
-      });}catch{ /* Webhook discovery is optional for some REST installations. */ }
-    let poll=null;
+      });}).catch(()=>{ /* Webhook discovery is optional. */ });
+    let poll=null, generation=0;
     form.addEventListener('submit',async event=>{
       event.preventDefault();const files=form.querySelector('input[type="file"]');if(!files?.files.length){text(state,'Choose a file first');return;}
-      if(poll){clearInterval(poll);poll=null;}outcome.replaceChildren();text(state,'Uploading files to external REST API…');
+      const submission=++generation;
+      clearTimeout(poll);state?.classList.remove('rest-error');outcome.replaceChildren();text(state,'Uploading files to external REST API…');
       const submit=form.querySelector('[type="submit"]');if(submit)submit.disabled=true;
       try{
         const raw=await request('/rest-monitor/upload',{method:'POST',body:new FormData(form),headers:csrf()});
@@ -239,24 +335,26 @@
         text(state,'Scan queued · Job '+id);
         const result=element('div',undefined,'rest-detail');outcome.append(result);
         const link=element('a','Open API Reports','btn btn-outline-light btn-sm');link.href='/api-reports';outcome.append(link);
-        let attempts=0;let completed=false;
+        const deadline=Date.now()+30*60*1000;
+        const current=()=>submission===generation && form.isConnected;
         const pollJob=async()=>{
-          if(!form.isConnected){if(poll)clearInterval(poll);return;}
-          attempts++;
+          if(!current())return;
+          if(Date.now()>=deadline){text(state,'Polling stopped after 30 minutes. Check job '+id+' in API Reports.');return;}
           try {
             const detail=unwrap(await request('/rest-monitor/jobs/'+encodeURIComponent(id)));
+            if(!current())return;
             const record=showJob(result,detail);
             if(finished(record)){
-              completed=true;
-              text(state,'Scan finished · '+status(record)+' · '+(first(record,'verdict','result')||'See file results below'));
-              clearInterval(poll);poll=null;
-              document.querySelectorAll('[data-rest-jobs],[data-rest-summary]').forEach(el=>el.dispatchEvent(new Event('clamav:rest-refresh')));
+              text(state,'Scan finished · '+status(record)+' · '+(verdict(record)||'See file results below'));
+              refreshReports();
+              return;
             }
-          }catch(e) {text(state,'Job '+id+' queued. Status unavailable: '+e.message);}
-          if(attempts>=720 && poll) {clearInterval(poll);poll=null;text(state,'Job '+id+' queued. Polling stopped after 30 minutes; check API Reports.');}
+            text(state,'Job '+id+' · '+status(record));
+          }catch(e){if(current())text(state,'Job '+id+' · Status unavailable: '+e.message);}
+          if(current())poll=setTimeout(pollJob,2500);
         };
-        await pollJob();if(!completed && attempts<720 && !poll)poll=setInterval(pollJob,2500);
-        document.querySelectorAll('[data-rest-jobs],[data-rest-summary]').forEach(el=>el.dispatchEvent(new Event('clamav:rest-refresh')));
+        refreshReports();
+        pollJob();
         files.value='';
       }catch(e){text(state,'Scan submission failed: '+e.message);state?.classList.add('rest-error');}
       finally{if(submit)submit.disabled=false;}

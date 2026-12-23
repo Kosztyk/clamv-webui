@@ -36,6 +36,14 @@ def main():
         tmp=Path(directory)
         document=yaml.safe_load((ROOT/'src/main/resources/openapi/clamav-v1.yaml').read_text())
         target=tmp/'altered.yaml'
+        for model, field, value in (('Job', 'quarantineStatus', 'INCOMPLETE'),
+                                    ('JobError', 'code', 'DETECTION_REPORT_TRUNCATED')):
+            enum = document['components']['schemas'][model]['properties'][field]['enum']
+            enum.remove(value)
+            target.write_text(yaml.safe_dump(document, sort_keys=False))
+            expect(any(value in x for x in api.validate(spec_path=target)),
+                   f'Omitting {value} from the job contract fails validation')
+            enum.append(value)
         # Missing documented operation cannot be hidden by the handler's existence.
         del document['paths']['/jobs/{id}']
         target.write_text(yaml.safe_dump(document,sort_keys=False))

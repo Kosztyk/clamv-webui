@@ -1,5 +1,7 @@
 package info.trizub.clamav.webclient.web;
 
+import static info.trizub.clamav.webclient.service.RestReportService.text;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -8,6 +10,8 @@ import info.trizub.clamav.webclient.service.AuditService;
 import info.trizub.clamav.webclient.service.CsvCellEncoder;
 import info.trizub.clamav.webclient.service.RestApiBridge;
 import info.trizub.clamav.webclient.service.RestJobHistoryCache;
+import info.trizub.clamav.webclient.service.RestJobOutcome;
+import info.trizub.clamav.webclient.service.RestReportService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -30,6 +34,24 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Controller
 public class RestMonitorController {
+  private static final String PAGE_FIELD = "page";
+  private static final String PAGE_SIZE_FIELD = "page_size";
+  private static final String JOBS_FIELD = "jobs";
+  private static final String INFECTED_FIELD = "infected";
+  private static final String FROM_FIELD = "from";
+  private static final String FORMAT_FIELD = "format";
+  private static final String CSV_FORMAT = "csv";
+  private static final String JSON_FORMAT = "json";
+  private static final String LIMIT_FIELD = "limit";
+  private static final String OFFSET_FIELD = "offset";
+  private static final String FAILED_AUDIT = "FAILED";
+  private static final String STATUS_FIELD = "status";
+  private static final String MODE_FIELD = "mode";
+  private static final String REQUEST_ID_FIELD = "request_id";
+  private static final String HISTORY_OPERATION = "history";
+  private static final String REPORT_AUDIT = "REST_REPORT_EXPORT";
+  private static final String TRUNCATED = "truncated";
+
   private final RestApiBridge api;
   private final ObjectMapper mapper;
   private final AuditService audit;
@@ -71,11 +93,12 @@ public class RestMonitorController {
       value.put("configured", false);
       value.put(
           "message",
-          "Configure the external REST scanner in Configuration Center or deployment configuration");
+          "Configure the external REST scanner in Configuration Center or deployment"
+              + " configuration");
       return secured(value, HttpStatus.OK.value());
     }
     RestApiBridge.ApiResponse response = api.read("summary", Map.of());
-    if (response.status() >= 400) return respond(response);
+    if (response.status() >= HttpStatus.BAD_REQUEST.value()) return respond(response);
     ObjectNode value = mapper.createObjectNode();
     value.put("configured", true);
     value.set("stats", unpackStats(response.json()));
@@ -99,13 +122,13 @@ public class RestMonitorController {
   @GetMapping(value = "/rest-monitor/jobs", produces = MediaType.APPLICATION_JSON_VALUE)
   @ResponseBody
   ResponseEntity<JsonNode> jobs(@RequestParam Map<String, String> query) {
-    return jobListing("jobs", query);
+    return jobListing(JOBS_FIELD, query);
   }
 
   @GetMapping(value = "/rest-monitor/history", produces = MediaType.APPLICATION_JSON_VALUE)
   @ResponseBody
   ResponseEntity<JsonNode> history(@RequestParam Map<String, String> query) {
-    return jobListing("history", query);
+    return jobListing(HISTORY_OPERATION, query);
   }
 
   @GetMapping(value = "/rest-monitor/jobs/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -143,13 +166,13 @@ public class RestMonitorController {
   ResponseEntity<JsonNode> retryWebhook(
       @PathVariable String id, Authentication authentication, HttpServletRequest request) {
     RestApiBridge.ApiResponse response = api.retryWebhook(id);
-    if (response.status() < 400) historyCache.invalidate();
+    if (response.status() < HttpStatus.BAD_REQUEST.value()) historyCache.invalidate();
     audit.record(
         authentication,
         request,
         "REST_WEBHOOK_RETRY",
         "externalJobId=" + id,
-        response.status() < 400 ? "SUCCESS" : "FAILED",
+        response.status() < HttpStatus.BAD_REQUEST.value() ? "SUCCESS" : FAILED_AUDIT,
         null);
     return respond(response);
   }
@@ -172,13 +195,13 @@ public class RestMonitorController {
       HttpServletRequest request) {
     try {
       RestApiBridge.ApiResponse response = api.upload(files, webhookId);
-      if (response.status() < 400) historyCache.invalidate();
+      if (response.status() < HttpStatus.BAD_REQUEST.value()) historyCache.invalidate();
       audit.record(
           authentication,
           request,
           "SCAN_REST_UPLOAD",
           "files=" + files.size(),
-          response.status() < 400 ? "SUCCESS" : "FAILED",
+          response.status() < HttpStatus.BAD_REQUEST.value() ? "SUCCESS" : FAILED_AUDIT,
           null);
       return respond(unpackApiResponse(response));
     } catch (RuntimeException e) {
@@ -187,7 +210,7 @@ public class RestMonitorController {
           request,
           "SCAN_REST_UPLOAD",
           "external API request failed",
-          "FAILED",
+          FAILED_AUDIT,
           null);
       throw e;
     }
@@ -196,73 +219,151 @@ public class RestMonitorController {
   @GetMapping(value = "/rest-monitor/analytics", produces = MediaType.APPLICATION_JSON_VALUE)
   @ResponseBody
   ResponseEntity<JsonNode> analytics(@RequestParam Map<String, String> query) {
-    ArrayNode entries = fetchedJobs("history", params(query));
+    ArrayNode entries = fetchedJobs(HISTORY_OPERATION, params(query));
     ObjectNode report = mapper.createObjectNode();
     report.put("inspectedJobs", entries.size());
-    int clean = 0, infected = 0, failed = 0, pending = 0;
-    TreeMap<String, Integer> byDay = new TreeMap<>();
+    Map<RestJobOutcome.Kind, Integer> counts = new EnumMap<>(RestJobOutcome.Kind.class);
+    Map<String, Integer> byDay = new TreeMap<>();
     for (JsonNode job : entries) {
-      String status = value(job, "status").toLowerCase(Locale.ROOT);
-      if (status.contains("queue") || status.contains("pend") || status.contains("running"))
-        pending++;
-      else if (isFailed(job)) failed++;
-      else if (isInfected(job)) infected++;
-      else clean++;
-      String timestamp = value(job, "created_at", "createdAt", "submittedAt");
-      if (timestamp.length() >= 10) byDay.merge(timestamp.substring(0, 10), 1, Integer::sum);
+      counts.merge(RestJobOutcome.from(job).kind(), 1, Integer::sum);
+      String timestamp = text(job, "created_at", "createdAt", "submittedAt");
+      byDay.merge(RestReportService.utcDay(timestamp), 1, Integer::sum);
     }
-    report.put("cleanJobs", clean);
-    report.put("infectedJobs", infected);
-    report.put("failedJobs", failed);
-    report.put("pendingJobs", pending);
+    for (RestJobOutcome.Kind kind : RestJobOutcome.Kind.values()) {
+      report.put(kind.name().toLowerCase(Locale.ROOT) + "Jobs", counts.getOrDefault(kind, 0));
+    }
     report.put(
         "scope",
         "Aggregated from the returned external history page (upstream pagination may apply)");
     ObjectNode daily = report.putObject("dailyJobs");
     byDay.forEach(daily::put);
-    report.put("truncated", entries.size() >= api.reportMaxJobs());
+    report.put(TRUNCATED, entries.size() >= api.reportMaxJobs());
     return secured(report, 200);
+  }
+
+  private Map<String, Object> detailedReport(Map<String, String> filters) {
+    filters
+        .keySet()
+        .removeAll(Set.of(PAGE_FIELD, PAGE_SIZE_FIELD, LIMIT_FIELD, OFFSET_FIELD, "view"));
+    JobPage page = cachedPage(HISTORY_OPERATION);
+    int max = api.reportMaxJobs();
+    int matching = 0;
+    boolean terminalOnly = !page.historyFallback();
+    List<JsonNode> selected = new ArrayList<>();
+    for (JsonNode item : page.records()) {
+      if (!RestJobOutcome.from(item).finished()) {
+        terminalOnly = false;
+        continue;
+      }
+      if (!matches(item, filters)) continue;
+      matching++;
+      if (selected.size() < max) selected.add(item);
+    }
+    // The upstream total applies to the unfiltered page. Never claim a filtered
+    // total for records that were not present in the cached snapshot.
+    JsonNode data = payload(page.raw());
+    long total = data.path("total").asLong(page.raw().path("total").asLong(-1));
+    boolean partial =
+        total > page.records().size()
+            || data.path(TRUNCATED).asBoolean()
+            || data.path("has_more").asBoolean()
+            || data.path("hasMore").asBoolean()
+            || data.path(OFFSET_FIELD).asLong() > 0;
+    Long retained = null;
+    if (total == page.records().size() && !partial) retained = (long) matching;
+    else if (total > page.records().size() && terminalOnly && filters.isEmpty()) retained = total;
+    Map<String, Object> report = RestReportService.summarize(selected);
+    report.put("captured_at", Instant.now().toString());
+    report.put("filters", filters);
+    report.put(
+        "scope",
+        "Terminal jobs in the cached REST history snapshot. UTC day buckets. Upstream pagination"
+            + " may apply.");
+    report.put("max_jobs", max);
+    report.put("included_jobs", selected.size());
+    report.put("matching_retained_jobs", retained);
+    report.put(TRUNCATED, partial || matching > selected.size());
+    report.put(JOBS_FIELD, selected);
+    return report;
   }
 
   @GetMapping("/rest-monitor/export")
   @ResponseBody
   ResponseEntity<byte[]> export(
       @RequestParam Map<String, String> query,
-      @RequestParam(value = "format", defaultValue = "csv") String format) {
-    ArrayNode jobs = fetchedJobs("history", params(query));
-    byte[] bytes;
-    String contentType;
-    String filename;
-    if ("json".equalsIgnoreCase(format)) {
-      bytes = jobs.toString().getBytes(StandardCharsets.UTF_8);
-      contentType = "application/json";
-      filename = "clamav-api-jobs.json";
-    } else if ("csv".equalsIgnoreCase(format)) {
-      StringBuilder csv = new StringBuilder("id,status,mode,infected,created_at,request_id\r\n");
-      for (JsonNode job : jobs) {
-        csv.append(csv(value(job, "id", "job_id", "jobId")))
-            .append(',')
-            .append(csv(value(job, "status")))
-            .append(',')
-            .append(csv(value(job, "mode")))
-            .append(',')
-            .append(isInfected(job))
-            .append(',')
-            .append(csv(value(job, "created_at", "createdAt", "submittedAt")))
-            .append(',')
-            .append(csv(value(job, "request_id", "requestId")))
-            .append("\r\n");
+      @RequestParam(value = FORMAT_FIELD, defaultValue = CSV_FORMAT) String format,
+      Authentication auth,
+      HttpServletRequest request) {
+    boolean json = JSON_FORMAT.equalsIgnoreCase(format);
+    if (!json && !CSV_FORMAT.equalsIgnoreCase(format))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected csv or json");
+    Map<String, String> options = new LinkedHashMap<>(query);
+    String detail = options.remove("detail");
+    boolean files = "files".equals(detail);
+    if (detail != null && !files && !JOBS_FIELD.equals(detail))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected files or jobs");
+    String filename =
+        (files ? "clamav-api-report." : "clamav-api-jobs.") + (json ? JSON_FORMAT : CSV_FORMAT);
+    var response =
+        ResponseEntity.ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+            .header("X-Content-Type-Options", "nosniff")
+            .header(HttpHeaders.CONTENT_TYPE, json ? "application/json" : "text/csv;charset=UTF-8");
+    String outcome = FAILED_AUDIT;
+    try {
+      Map<String, String> filters = params(options);
+      String body;
+      if (files) {
+        Map<String, Object> report = detailedReport(filters);
+        response
+            .header("X-Report-Included-Jobs", report.get("included_jobs").toString())
+            .header(
+                "X-Report-Matching-Retained-Jobs",
+                Objects.toString(report.get("matching_retained_jobs"), "unknown"))
+            .header("X-Report-Truncated", report.get(TRUNCATED).toString());
+        body = json ? mapper.valueToTree(report).toString() : RestReportService.csv(report);
+      } else {
+        ArrayNode jobs = fetchedJobs(HISTORY_OPERATION, filters);
+        body = json ? jobs.toString() : jobsCsv(jobs);
       }
-      bytes = csv.toString().getBytes(StandardCharsets.UTF_8);
-      contentType = "text/csv;charset=UTF-8";
-      filename = "clamav-api-jobs.csv";
-    } else throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected csv or json");
-    return ResponseEntity.ok()
-        .header(HttpHeaders.CACHE_CONTROL, "no-store")
-        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
-        .header("X-Content-Type-Options", "nosniff")
-        .header(HttpHeaders.CONTENT_TYPE, contentType)
-        .body(bytes);
+      ResponseEntity<byte[]> result = response.body(body.getBytes(StandardCharsets.UTF_8));
+      outcome = "SUCCESS";
+      return result;
+    } finally {
+      audit.record(
+          auth,
+          request,
+          REPORT_AUDIT,
+          "format="
+              + (json ? JSON_FORMAT : CSV_FORMAT)
+              + ", detail="
+              + (files ? "files" : JOBS_FIELD),
+          outcome,
+          null);
+    }
+  }
+
+  private static String jobsCsv(ArrayNode jobs) {
+    StringBuilder csv = new StringBuilder("id,status,mode,infected,created_at,request_id\r\n");
+    for (JsonNode job : jobs) {
+      RestJobOutcome outcome = RestJobOutcome.from(job);
+      String infected =
+          outcome.detected() ? "true" : outcome.kind() == RestJobOutcome.Kind.CLEAN ? "false" : "";
+      csv.append(csv(text(job, "id", "job_id", "jobId")))
+          .append(',')
+          .append(csv(text(job, STATUS_FIELD)))
+          .append(',')
+          .append(csv(text(job, MODE_FIELD)))
+          .append(',')
+          .append(infected)
+          .append(',')
+          .append(csv(text(job, "created_at", "createdAt", "submittedAt")))
+          .append(',')
+          .append(csv(text(job, REQUEST_ID_FIELD, "requestId")))
+          .append("\r\n");
+    }
+    return csv.toString();
   }
 
   /**
@@ -294,14 +395,17 @@ public class RestMonitorController {
     return new RestApiBridge.ApiResponse(response.status(), payload(response.json()));
   }
 
-  private ArrayNode fetchedJobs(String kind, Map<String, String> query) {
+  private record JobPage(JsonNode raw, ArrayNode records, boolean historyFallback) {}
+
+  private JobPage cachedPage(String kind) {
     // Cache one bounded upstream snapshot across viewers and page requests.
     // Filter locally for compatibility with upstream APIs lacking pagination.
     // Never interpret an unknown response as an empty list.
     RestApiBridge.ApiResponse response = historyCache.read(kind);
-    boolean historyFallback = "history".equals(kind) && response.status() == 404;
-    if (historyFallback) response = historyCache.read("jobs");
-    if (response.status() >= 400) {
+    boolean historyFallback =
+        HISTORY_OPERATION.equals(kind) && response.status() == HttpStatus.NOT_FOUND.value();
+    if (historyFallback) response = historyCache.read(JOBS_FIELD);
+    if (response.status() >= HttpStatus.BAD_REQUEST.value()) {
       throw new ResponseStatusException(
           HttpStatus.valueOf(response.status()),
           "External API returned " + response.status() + " for " + kind);
@@ -310,10 +414,16 @@ public class RestMonitorController {
     if (records == null)
       throw new ResponseStatusException(
           HttpStatus.BAD_GATEWAY,
-          "External API returned an unrecognized jobs/history response; check the API endpoint configuration");
+          "External API returned an unrecognized jobs/history response; check the API endpoint"
+              + " configuration");
+    return new JobPage(response.json(), records, historyFallback);
+  }
+
+  private ArrayNode fetchedJobs(String kind, Map<String, String> query) {
+    JobPage page = cachedPage(kind);
     ArrayNode filtered = mapper.createArrayNode();
-    for (JsonNode item : records) {
-      if (historyFallback && !isFinished(item)) continue;
+    for (JsonNode item : page.records()) {
+      if (page.historyFallback() && !RestJobOutcome.from(item).finished()) continue;
       if (matches(item, query)) filtered.add(item);
       if (filtered.size() >= api.reportMaxJobs()) break;
     }
@@ -325,7 +435,15 @@ public class RestMonitorController {
     if (raw.isArray()) return (ArrayNode) raw;
     if (!raw.isObject()) return null;
     for (String key :
-        List.of("jobs", "history", "items", "results", "records", "entries", "scans", "data")) {
+        List.of(
+            JOBS_FIELD,
+            HISTORY_OPERATION,
+            "items",
+            "results",
+            "records",
+            "entries",
+            "scans",
+            "data")) {
       JsonNode nested = raw.get(key);
       if (nested != null) {
         ArrayNode array = findJobs(nested, depth + 1);
@@ -335,32 +453,28 @@ public class RestMonitorController {
     return null;
   }
 
-  private static boolean isFinished(JsonNode item) {
-    String status = value(item, "status", "state").toLowerCase(Locale.ROOT);
-    return status.contains("complet")
-        || status.contains("finish")
-        || status.contains("fail")
-        || status.contains("error")
-        || status.contains("cancel")
-        || status.contains("done");
-  }
-
   private static boolean matches(JsonNode item, Map<String, String> query) {
-    if (!query.getOrDefault("status", "").isBlank()
-        && !query.get("status").equalsIgnoreCase(value(item, "status"))) return false;
-    if (!query.getOrDefault("mode", "").isBlank()
-        && !query.get("mode").equalsIgnoreCase(value(item, "mode"))) return false;
-    if (!query.getOrDefault("infected", "").isBlank()
-        && Boolean.parseBoolean(query.get("infected")) != isInfected(item)) return false;
-    if (!query.getOrDefault("request_id", "").isBlank()
-        && !query.get("request_id").equals(value(item, "request_id", "requestId"))) return false;
-    String timestamp =
-        value(item, "created_at", "createdAt", "submittedAt", "created", "timestamp");
-    if (!query.getOrDefault("from", "").isBlank() || !query.getOrDefault("to", "").isBlank()) {
+    if (!query.getOrDefault(STATUS_FIELD, "").isBlank()
+        && !query.get(STATUS_FIELD).equalsIgnoreCase(text(item, STATUS_FIELD, "state")))
+      return false;
+    if (!query.getOrDefault(MODE_FIELD, "").isBlank()
+        && !query.get(MODE_FIELD).equalsIgnoreCase(text(item, MODE_FIELD))) return false;
+    if (query.containsKey(INFECTED_FIELD)) {
+      RestJobOutcome outcome = RestJobOutcome.from(item);
+      if (Boolean.parseBoolean(query.get(INFECTED_FIELD))
+          ? !outcome.detected()
+          : outcome.kind() != RestJobOutcome.Kind.CLEAN) return false;
+    }
+    if (!query.getOrDefault(REQUEST_ID_FIELD, "").isBlank()
+        && !query.get(REQUEST_ID_FIELD).equals(text(item, REQUEST_ID_FIELD, "requestId")))
+      return false;
+    String timestamp = text(item, "created_at", "createdAt", "submittedAt", "created", "timestamp");
+    if (!query.getOrDefault(FROM_FIELD, "").isBlank() || !query.getOrDefault("to", "").isBlank()) {
       try {
         Instant created = Instant.parse(timestamp);
-        if (query.containsKey("from")
-            && created.isBefore(OffsetDateTime.parse(query.get("from")).toInstant())) return false;
+        if (query.containsKey(FROM_FIELD)
+            && created.isBefore(OffsetDateTime.parse(query.get(FROM_FIELD)).toInstant()))
+          return false;
         if (query.containsKey("to")
             && created.isAfter(OffsetDateTime.parse(query.get("to")).toInstant())) return false;
       } catch (DateTimeParseException e) {
@@ -373,16 +487,16 @@ public class RestMonitorController {
   private ResponseEntity<JsonNode> jobListing(String kind, Map<String, String> query) {
     Map<String, String> filters = params(query);
     ArrayNode all = fetchedJobs(kind, filters);
-    int page = Integer.parseInt(filters.getOrDefault("page", "1"));
-    int size = Integer.parseInt(filters.getOrDefault("page_size", "25"));
+    int page = Integer.parseInt(filters.getOrDefault(PAGE_FIELD, "1"));
+    int size = Integer.parseInt(filters.getOrDefault(PAGE_SIZE_FIELD, "25"));
     long start = ((long) page - 1) * size;
     ArrayNode jobs = mapper.createArrayNode();
     for (long i = start; i < all.size() && i < start + size; i++) jobs.add(all.get((int) i));
     ObjectNode result = mapper.createObjectNode();
-    result.set("jobs", jobs);
+    result.set(JOBS_FIELD, jobs);
     result.put("total", all.size());
-    result.put("page", page);
-    result.put("page_size", size);
+    result.put(PAGE_FIELD, page);
+    result.put(PAGE_SIZE_FIELD, size);
     result.put("limited", all.size() >= api.reportMaxJobs());
     return secured(result, 200);
   }
@@ -394,54 +508,54 @@ public class RestMonitorController {
   static Map<String, String> params(Map<String, String> source) {
     Set<String> allowed =
         Set.of(
-            "page",
-            "page_size",
-            "limit",
-            "offset",
+            PAGE_FIELD,
+            PAGE_SIZE_FIELD,
+            LIMIT_FIELD,
+            OFFSET_FIELD,
             "view",
-            "status",
-            "mode",
-            "infected",
-            "from",
+            STATUS_FIELD,
+            MODE_FIELD,
+            INFECTED_FIELD,
+            FROM_FIELD,
             "to",
-            "request_id");
+            REQUEST_ID_FIELD);
     Map<String, String> result = new LinkedHashMap<>();
     for (var entry : source.entrySet()) {
       String key = entry.getKey();
       String value = entry.getValue();
-      if ("format".equals(key)) continue; // export's local-only parameter
+      if (FORMAT_FIELD.equals(key)) continue; // export's local-only parameter
       if (!allowed.contains(key) || value == null || value.length() > 256)
         throw new ResponseStatusException(
             HttpStatus.BAD_REQUEST, "Unsupported or oversized API filter");
       if (value.isBlank()) continue;
       switch (key) {
-        case "page", "page_size", "limit", "offset" -> {
+        case PAGE_FIELD, PAGE_SIZE_FIELD, LIMIT_FIELD, OFFSET_FIELD -> {
           if (!value.matches("[0-9]{1,8}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination value");
           long number = Long.parseLong(value);
           if (number > 100000
-              || (("page".equals(key) || "page_size".equals(key) || "limit".equals(key))
+              || ((PAGE_FIELD.equals(key) || PAGE_SIZE_FIELD.equals(key) || LIMIT_FIELD.equals(key))
                   && number < 1))
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Pagination value out of range");
         }
-        case "infected" -> {
+        case INFECTED_FIELD -> {
           if (!"true".equals(value) && !"false".equals(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid infected filter");
         }
-        case "mode" -> {
+        case MODE_FIELD -> {
           if (!"sync".equals(value) && !"async".equals(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid scan mode");
         }
         case "view" -> {
-          if (!"jobs".equals(value) && !"history".equals(value))
+          if (!JOBS_FIELD.equals(value) && !HISTORY_OPERATION.equals(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid view");
         }
-        case "status", "request_id" -> {
+        case STATUS_FIELD, REQUEST_ID_FIELD -> {
           if (!value.matches("[A-Za-z0-9._:-]{1,128}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid API filter value");
         }
-        case "from", "to" -> {
+        case FROM_FIELD, "to" -> {
           try {
             OffsetDateTime.parse(value);
           } catch (DateTimeParseException e) {
@@ -455,38 +569,13 @@ public class RestMonitorController {
       }
       result.put(key, value);
     }
-    if (result.containsKey("from")
+    if (result.containsKey(FROM_FIELD)
         && result.containsKey("to")
-        && OffsetDateTime.parse(result.get("from"))
+        && OffsetDateTime.parse(result.get(FROM_FIELD))
             .toInstant()
             .isAfter(OffsetDateTime.parse(result.get("to")).toInstant()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "From date must be before To date");
     return result;
-  }
-
-  static ArrayNode asArray(JsonNode data) {
-    if (data.isArray()) return (ArrayNode) data;
-    for (String field : List.of("jobs", "history", "items", "results", "data"))
-      if (data.has(field) && data.get(field).isArray()) return (ArrayNode) data.get(field);
-    throw new ResponseStatusException(
-        HttpStatus.BAD_GATEWAY, "External API report is missing job records");
-  }
-
-  static String value(JsonNode node, String... keys) {
-    for (String key : keys) if (node.hasNonNull(key)) return node.path(key).asText("");
-    return "";
-  }
-
-  static boolean isInfected(JsonNode job) {
-    if (job.path("infected").asBoolean(false) || job.path("infectedCount").asInt(0) > 0)
-      return true;
-    String verdict = value(job, "verdict", "result").toUpperCase(Locale.ROOT);
-    return verdict.contains("INFECT") || verdict.contains("VIRUS") || verdict.contains("FOUND");
-  }
-
-  static boolean isFailed(JsonNode job) {
-    String status = value(job, "status", "verdict").toUpperCase(Locale.ROOT);
-    return status.contains("ERROR") || status.contains("FAIL");
   }
 
   static String csv(String value) {
@@ -494,7 +583,7 @@ public class RestMonitorController {
   }
 
   private ResponseEntity<JsonNode> respond(RestApiBridge.ApiResponse response) {
-    if (response.status() >= 400) {
+    if (response.status() >= HttpStatus.BAD_REQUEST.value()) {
       // Never relay even an accidentally unfiltered upstream error JSON to browsers.
       ObjectNode safe = mapper.createObjectNode();
       safe.put("error", response.status() == 404 ? "UPSTREAM_NOT_FOUND" : "UPSTREAM_ERROR");

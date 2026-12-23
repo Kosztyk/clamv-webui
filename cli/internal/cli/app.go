@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -440,15 +439,8 @@ func endpointQuery(options globals) url.Values {
 }
 
 func (a *App) status(ctx context.Context, options globals, client *apiClient) (int, error) {
-	var report struct {
-		Health  health  `json:"health"`
-		Metrics metrics `json:"metrics"`
-	}
-	query := endpointQuery(options)
-	if err := client.request(ctx, "GET", "/health/clamd", query, nil, "", &report.Health, true); err != nil {
-		return 1, err
-	}
-	if err := client.request(ctx, "GET", "/metrics/clamd", query, nil, "", &report.Metrics, false); err != nil {
+	report, err := client.healthReport(ctx, options.Endpoint)
+	if err != nil {
 		return 1, err
 	}
 	h, m := report.Health, report.Metrics
@@ -510,25 +502,13 @@ func (a *App) scan(ctx context.Context, options globals, args []string, client *
 		if fs.NArg() != 1 {
 			return 2, usage("scan path accepts one server-side path")
 		}
-		body := map[string]any{"path": fs.Arg(0)}
-		if options.Endpoint > 0 {
-			body["endpointId"] = options.Endpoint
-		}
-		encoded, _ := json.Marshal(body)
-		var result struct {
-			JobID string `json:"jobId"`
-		}
-		if err := client.request(ctx, "POST", "/scans/paths", nil, bytes.NewReader(encoded), "application/json", &result, false); err != nil {
+		id, err := client.submitPath(ctx, fs.Arg(0), options.Endpoint)
+		if err != nil {
 			return 1, err
 		}
-		submission = submitted{Created: 1, JobIDs: []string{result.JobID}}
+		submission = submitted{Created: 1, JobIDs: []string{id}}
 	default:
 		return 2, usage("usage: clamctl scan upload FILE... | scan path SERVER_PATH")
-	}
-	for _, id := range submission.JobIDs {
-		if err := validJobID(id); err != nil {
-			return 1, fmt.Errorf("server returned an invalid job ID")
-		}
 	}
 	if !wait.Wait {
 		rows := [][]string{}
@@ -634,8 +614,15 @@ func (a *App) jobs(ctx context.Context, options globals, args []string, client *
 func getJob(ctx context.Context, client *apiClient, id string) (job, error) {
 	var value job
 	err := client.request(ctx, "GET", "/jobs/"+id, nil, nil, "", &value, false)
-	if err == nil && value.ID != id {
+	if err != nil {
+		return job{}, err
+	}
+	if value.ID != id {
 		return value, fmt.Errorf("server returned a different job ID")
+	}
+	if !oneOf(value.Status, "QUEUED", "RUNNING", "FINISHED") ||
+		(value.Status == "FINISHED" && !oneOf(value.Verdict, "OK", "VIRUS_FOUND", "ERROR")) {
+		return job{}, fmt.Errorf("server returned an invalid job state or verdict")
 	}
 	if value.Signatures == nil {
 		value.Signatures = []string{}
@@ -644,7 +631,7 @@ func getJob(ctx context.Context, client *apiClient, id string) (job, error) {
 		duration := value.FinishedAt.Sub(*value.StartedAt).Milliseconds()
 		value.DurationMillis = &duration
 	}
-	return value, err
+	return value, nil
 }
 
 func (a *App) waitJob(ctx context.Context, options globals, client *apiClient, id string, interval time.Duration, stream bool) (job, error) {
@@ -654,7 +641,7 @@ func (a *App) waitJob(ctx context.Context, options globals, client *apiClient, i
 		if err := client.request(ctx, "GET", "/jobs/"+id+"/progress", nil, nil, "", &value, false); err != nil {
 			return job{}, err
 		}
-		if value.JobID != id || !oneOf(value.Status, "QUEUED", "RUNNING", "FINISHED") {
+		if value.JobID != id || !oneOf(value.Status, "QUEUED", "RUNNING", "FINISHED") || (value.Completed && value.Status != "FINISHED") {
 			return job{}, fmt.Errorf("server returned invalid job progress")
 		}
 		key := value.Status + "/" + value.Verdict
@@ -672,8 +659,15 @@ func (a *App) waitJob(ctx context.Context, options globals, client *apiClient, i
 			}
 			last = key
 		}
-		if value.Completed || value.Status == "FINISHED" {
-			return getJob(ctx, client, id)
+		if value.Status == "FINISHED" {
+			detail, err := getJob(ctx, client, id)
+			if err != nil {
+				return job{}, err
+			}
+			if detail.Status != "FINISHED" || (value.Verdict != "" && value.Verdict != detail.Verdict) {
+				return job{}, fmt.Errorf("server returned inconsistent final job details")
+			}
+			return detail, nil
 		}
 		timer := time.NewTimer(interval)
 		select {

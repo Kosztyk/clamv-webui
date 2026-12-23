@@ -8,6 +8,7 @@ import info.trizub.clamav.webclient.model.ScanJobType;
 import info.trizub.clamav.webclient.model.ScanVerdict;
 import info.trizub.clamav.webclient.repo.ProcessedFileRepository;
 import info.trizub.clamav.webclient.repo.ScanJobRepository;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import org.slf4j.Logger;
@@ -23,6 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Service
 public class ScanJobFinalizationService {
   private static final Logger log = LoggerFactory.getLogger(ScanJobFinalizationService.class);
+  private static final int TEXT_BYTES = 65_535;
+  private static final int WARNING_TAIL = 512;
   private final ScanJobRepository jobs;
   private final ObjectMapper mapper;
   private final AuditService audit;
@@ -84,7 +87,7 @@ public class ScanJobFinalizationService {
     } catch (Exception e) {
       throw new IllegalArgumentException("Cannot serialize malware verdict", e);
     }
-    if (partialWarning != null) job.setErrorMessage(partialWarning);
+    if (partialWarning != null) job.setErrorMessage(diagnostic(partialWarning));
     if (scanTargetWasDirectory != null) job.setScanTargetWasDirectory(scanTargetWasDirectory);
     if (quarantineRequested != null) job.setQuarantineRequested(quarantineRequested);
     jobs.saveAndFlush(job);
@@ -98,7 +101,7 @@ public class ScanJobFinalizationService {
     job.setStatus(ScanJobStatus.FINISHED);
     job.setVerdict(ScanVerdict.VIRUS_FOUND);
     if (quarantinePath != null) job.setQuarantinePath(quarantinePath.toString());
-    if (quarantineWarning != null) job.setErrorMessage(quarantineWarning);
+    if (quarantineWarning != null) job.setErrorMessage(diagnostic(quarantineWarning));
     try {
       job.setFoundVirusesJson(mapper.writeValueAsString(foundViruses));
     } catch (Exception e) {
@@ -114,7 +117,7 @@ public class ScanJobFinalizationService {
     if (job == null) return;
     job.setStatus(ScanJobStatus.FINISHED);
     job.setVerdict(ScanVerdict.ERROR);
-    job.setErrorMessage(message);
+    job.setErrorMessage(diagnostic(message));
     job.setFinishedAt(Instant.now());
     // Persist the WATCH retry clock atomically with the ERROR verdict. Pending
     // and running jobs keep suppressing duplicate scans until they actually fail.
@@ -138,7 +141,7 @@ public class ScanJobFinalizationService {
     if (job.getStatus() != ScanJobStatus.FINISHED || job.getVerdict() != ScanVerdict.VIRUS_FOUND)
       throw new IllegalStateException("Cannot reconcile non-final positive scan " + id);
     String marker =
-        job.getType() == info.trizub.clamav.webclient.model.ScanJobType.UPLOAD
+        job.getType() == ScanJobType.UPLOAD
             ? QuarantineService.UPLOAD_FAILURE
             : QuarantineService.SOURCE_FAILURE;
     String current = job.getErrorMessage();
@@ -149,8 +152,23 @@ public class ScanJobFinalizationService {
       }
     if (failed) parts.add(marker);
     String updated = String.join("\n", parts);
-    job.setErrorMessage(updated.isEmpty() ? null : updated);
+    job.setErrorMessage(updated.isEmpty() ? null : diagnostic(updated));
     jobs.saveAndFlush(job);
+  }
+
+  /** MySQL/MariaDB TEXT has a byte ceiling. PostgreSQL text cannot contain a NUL. */
+  private static String diagnostic(String value) {
+    if (value == null) return null;
+    String text = value.replace('\0', '\uFFFD');
+    if (text.length() <= TEXT_BYTES && text.getBytes(StandardCharsets.UTF_8).length <= TEXT_BYTES)
+      return text;
+    // Reserve four UTF-8 bytes per code point when clipping. Keep the summary and the
+    // trailing detection/quarantine markers used to determine the public API status.
+    String omitted = "\n[diagnostics truncated]\n";
+    int prefix = (TEXT_BYTES - omitted.length()) / 4 - WARNING_TAIL;
+    return text.substring(0, text.offsetByCodePoints(0, prefix))
+        + omitted
+        + text.substring(text.offsetByCodePoints(text.length(), -WARNING_TAIL));
   }
 
   @Transactional

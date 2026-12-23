@@ -10,6 +10,7 @@ import info.trizub.clamav.webclient.model.ScanJob;
 import info.trizub.clamav.webclient.model.ScanJobStatus;
 import info.trizub.clamav.webclient.model.ScanVerdict;
 import info.trizub.clamav.webclient.repo.ScanJobRepository;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -125,6 +126,42 @@ class ScanJobFinalizationTransactionTest {
     assertThat(job.getErrorMessage())
         .contains("Partial scan: one file unreadable", QuarantineService.SOURCE_FAILURE);
     verify(jobs).saveAndFlush(job);
+  }
+
+  @Test
+  void oversizedUnicodeDiagnosticsPreservePositiveVerdictAndWarningMarkers() {
+    var job = new ScanJob();
+    job.setId("large-positive");
+    job.setStatus(ScanJobStatus.RUNNING);
+    when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
+    var evidence = java.util.Map.of("/fixture", java.util.List.of("Test"));
+    String partial =
+        "Directory scan incomplete: " + "🌐".repeat(20_000) + "\n" + DetectionReportLimiter.WARNING;
+    finalizer.stageDetections(job.getId(), evidence, partial);
+    assertThat(job.getErrorMessage().getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(65_536);
+    assertThat(job.getErrorMessage())
+        .startsWith("Directory scan incomplete")
+        .endsWith(DetectionReportLimiter.WARNING);
+    finalizer.finishFound(
+        job.getId(), evidence, null, partial + "\n" + QuarantineService.SOURCE_FAILURE);
+    assertThat(job.getErrorMessage().getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(65_536);
+    assertThat(job.getErrorMessage())
+        .contains("[diagnostics truncated]", DetectionReportLimiter.WARNING)
+        .endsWith(QuarantineService.SOURCE_FAILURE);
+    assertThat(StandardCharsets.UTF_8.newEncoder().canEncode(job.getErrorMessage())).isTrue();
+    assertThat(job.getVerdict()).isEqualTo(ScanVerdict.VIRUS_FOUND);
+  }
+
+  @Test
+  void oversizedDaemonMessageCannotBlockErrorFinalization() {
+    var job = new ScanJob();
+    job.setId("large-error");
+    job.setStatus(ScanJobStatus.RUNNING);
+    when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
+    finalizer.finishError(job.getId(), "error\0" + "x".repeat(80_000));
+    assertThat(job.getErrorMessage()).startsWith("error").doesNotContain("\0");
+    assertThat(job.getErrorMessage().getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(65_536);
+    assertThat(job.getVerdict()).isEqualTo(ScanVerdict.ERROR);
   }
 
   @Test

@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserService {
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   private static final Logger log = LoggerFactory.getLogger(UserService.class);
   private static final Pattern LOCAL_USERNAME = Pattern.compile("[a-z0-9._-]{3,64}");
@@ -58,12 +59,14 @@ public class UserService {
               .toList();
       if (enabledAdmins.isEmpty()) {
         throw new IllegalStateException(
-            "No enabled LOCAL administrator exists; restore an admin via a controlled database recovery");
+            "No enabled LOCAL administrator exists; restore an admin via a controlled database"
+                + " recovery");
       }
       for (AppUser admin : enabledAdmins) {
         if (encoder.matches("admin", admin.getPasswordHash())) {
           throw new IllegalStateException(
-              "Insecure legacy admin/admin credential detected; rotate it on Phase 2 before upgrading");
+              "Insecure legacy admin/admin credential detected; rotate it on Phase 2 before"
+                  + " upgrading");
         }
       }
       return;
@@ -76,7 +79,7 @@ public class UserService {
         validatePassword(password);
       } else {
         byte[] secret = new byte[32];
-        new SecureRandom().nextBytes(secret);
+        RANDOM.nextBytes(secret);
         password = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
         Path file = Paths.get("data/bootstrap-admin-password");
         try {

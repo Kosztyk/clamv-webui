@@ -10,7 +10,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import info.trizub.clamav.webclient.model.*;
 import info.trizub.clamav.webclient.service.*;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -272,6 +275,32 @@ class ApiV1CliSupportIntegrationTest {
   }
 
   @Test
+  void healthUsesExactAgeAndNeverTreatsAFutureTimestampAsFresh() throws Exception {
+    ClamdClient client = mock(ClamdClient.class);
+    when(clients.probeFor(any())).thenReturn(client);
+    var format =
+        DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.US).withZone(ZoneOffset.UTC);
+    Instant now = Instant.now();
+    String prefix = "ClamAV 1.5.4/27920/";
+    when(client.version())
+        .thenReturn(
+            prefix + format.format(now.minus(Duration.ofHours(168)).minusSeconds(60)),
+            prefix + format.format(now.plusSeconds(1800)),
+            prefix + format.format(now.minusSeconds(60)));
+    String token = token(Set.of("health:read"));
+    mvc.perform(get("/api/v1/health/clamd").secure(true).header("Authorization", "Bearer " + token))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.signatureDatabaseFreshness").value("STALE"));
+    mvc.perform(get("/api/v1/health/clamd").secure(true).header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.signatureDatabaseFreshness").value("UNKNOWN"))
+        .andExpect(jsonPath("$.signatureAgeHours").doesNotExist());
+    mvc.perform(get("/api/v1/health/clamd").secure(true).header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.signatureDatabaseFreshness").value("FRESH"));
+  }
+
+  @Test
   void healthReportsParsedDatabaseTimestampAndKeepsUnknownValuesUnknown() throws Exception {
     ClamdClient client = mock(ClamdClient.class);
     when(clients.probeFor(any())).thenReturn(client);
@@ -281,6 +310,11 @@ class ApiV1CliSupportIntegrationTest {
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.connectivity").value("UP"))
         .andExpect(jsonPath("$.signatureDatabaseTimestamp").value("2020-10-30T10:00:00Z"))
+        .andExpect(jsonPath("$.signatureDatabaseFreshness").value("STALE"));
+    when(client.version()).thenReturn("ClamAV 1.5.4/27920/Fri Oct  2 10:00:00 2020");
+    mvc.perform(get("/api/v1/health/clamd").secure(true).header("Authorization", "Bearer " + token))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.signatureDatabaseTimestamp").value("2020-10-02T10:00:00Z"))
         .andExpect(jsonPath("$.signatureDatabaseFreshness").value("STALE"));
     when(client.version()).thenReturn("ClamAV 1.5.4/27920/not-a-timestamp");
     mvc.perform(get("/api/v1/health/clamd").secure(true).header("Authorization", "Bearer " + token))

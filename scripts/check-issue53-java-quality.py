@@ -51,7 +51,8 @@ def verify(pom:Path,ci:Path,release:Path,gate:Path):
     require('spotless.ratchet.ref' in fm and 'googleJavaFormat' in fm and 'src/main/java' in fm and
             'src/test/java' in fm, 'Spotless must use a fixed upstream ratchet and include source and tests')
     bugs=ET.tostring(spot,encoding='unicode')
-    require('findsecbugs-plugin' in bugs and 'spotbugs.xml' in bugs and 'spotbugs' in bugs and
+    require('findsecbugs-plugin' in bugs and spot.findtext('m:configuration/m:spotbugsXmlOutputFilename',namespaces=NS)=='spotbugsXml.xml'
+            and spot.findtext('m:configuration/m:xmlOutput',namespaces=NS)=='true' and 'spotbugs' in bugs and
             'failOnError' in bugs,'SpotBugs and FindSecBugs XML must be generated, failing on scanner errors')
     require('dependencyConvergence' in ET.tostring(quality_enforcer,encoding='unicode'),
             'Dependency convergence must execute in CI quality profile')
@@ -79,7 +80,7 @@ def verify(pom:Path,ci:Path,release:Path,gate:Path):
                    'scripts/issue53-prepare-baseline.py','git worktree add','-Denforcer.skip=true'):
         require(needle in steps,f'CI Java quality baseline or formatter check missing: {needle}')
     require('java-quality-spotbugs-pmd' in wf and 'target/site/jacoco/' in wf and
-            'target/spotbugs.xml' in wf and 'target/pmd.xml' in wf,
+            'target/spotbugsXml.xml' in wf and 'target/pmd.xml' in wf,
             'Quality and coverage artifacts must be uploaded')
     rel=release.read_text()
     require('-Pci-quality' in rel and 'spotless:check' in rel and '-Dspotless.ratchet.ref=HEAD^' in rel,

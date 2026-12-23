@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import info.trizub.clamav.webclient.repo.AuditEventRepository;
 import info.trizub.clamav.webclient.service.RestApiBridge;
 import info.trizub.clamav.webclient.service.RestJobHistoryCache;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +39,7 @@ class RestMonitorIntegrationTest {
   @Autowired ObjectMapper json;
   @MockitoBean RestApiBridge externalApi;
   @Autowired RestJobHistoryCache historyCache;
+  @Autowired AuditEventRepository audits;
 
   @BeforeEach
   void externalServiceFixture() throws Exception {
@@ -90,8 +92,14 @@ class RestMonitorIntegrationTest {
         .andExpect(jsonPath("$.configured").value(true))
         .andExpect(jsonPath("$.stats.totals.files_scanned").value(5));
     for (String endpoint :
-        new String[] {"/rest-monitor/jobs", "/rest-monitor/history", "/api-scan", "/api-reports"})
-      mvc.perform(get(endpoint)).andExpect(status().isForbidden());
+        new String[] {
+          "/rest-monitor/jobs",
+          "/rest-monitor/history",
+          "/rest-monitor/export?detail=files&format=json",
+          "/rest-monitor/export?detail=files&format=csv",
+          "/api-scan",
+          "/api-reports"
+        }) mvc.perform(get(endpoint)).andExpect(status().isForbidden());
     mvc.perform(post("/rest-monitor/upload").with(csrf())).andExpect(status().isForbidden());
   }
 
@@ -161,6 +169,150 @@ class RestMonitorIntegrationTest {
 
   @Test
   @WithMockUser(roles = "OPERATOR")
+  void analyticsAndDetectionFiltersRequireExplicitScanEvidence() throws Exception {
+    when(externalApi.read(eq("history"), anyMap()))
+        .thenReturn(
+            new RestApiBridge.ApiResponse(
+                200,
+                json.readTree(
+                    """
+                    {"jobs":[
+                      {"id":"a","status":"completed","verdict":"NOT_INFECTED","created_at":"2026-01-02T00:15:00+02:00"},
+                      {"id":"b","status":"completed","verdict":"error","created_at":"2026-01-01T22:15:00Z"},
+                      {"id":"c","status":"cancelled"},
+                      {"id":"d","status":"running","infected":false},
+                      {"id":"e","status":"completed"},
+                      {"id":"f","status":"complete","infected_count":1},
+                      {"id":"g","status":"failed","files":[{"status":"infected"}]},
+                      {"id":"h","status":"completed","verdict":"inconclusive"}
+                    ]}
+                    """)));
+    mvc.perform(get("/rest-monitor/analytics"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.inspectedJobs").value(8))
+        .andExpect(jsonPath("$.cleanJobs").value(1))
+        .andExpect(jsonPath("$.infectedJobs").value(1))
+        .andExpect(jsonPath("$.failedJobs").value(3))
+        .andExpect(jsonPath("$.pendingJobs").value(1))
+        .andExpect(jsonPath("$.unknownJobs").value(2))
+        .andExpect(jsonPath("$.dailyJobs['2026-01-01']").value(2));
+    mvc.perform(get("/rest-monitor/history").param("infected", "false"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.jobs[0].id").value("a"));
+    mvc.perform(get("/rest-monitor/history").param("infected", "true"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(2))
+        .andExpect(jsonPath("$.jobs[0].id").value("f"))
+        .andExpect(jsonPath("$.jobs[1].id").value("g"));
+    mvc.perform(get("/rest-monitor/export").param("format", "csv"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("\"a\",\"completed\",\"\",false,")))
+        .andExpect(content().string(containsString("\"e\",\"completed\",\"\",,")))
+        .andExpect(content().string(containsString("\"g\",\"failed\",\"\",true,")));
+  }
+
+  @Test
+  @WithMockUser(roles = "OPERATOR")
+  void detailedReportsReuseTerminalSnapshotAndAuditExports() throws Exception {
+    when(externalApi.read(eq("history"), anyMap()))
+        .thenReturn(
+            new RestApiBridge.ApiResponse(
+                200,
+                json.readTree(
+                    """
+                    {"success":true,"data":{"total":3,"jobs":[
+                      {"id":"pending","status":"running","mode":"async"},
+                      {"id":"other","status":"completed","mode":"sync","verdict":"clean"},
+                      {"job_id":"partial","status":"failed","mode":"async","created_at":"2026-01-02T00:15:00+02:00",
+                       "files":[{"name":"=fixture","status":"infected","size":8,"result":{"viruses":["Test.Signature"]}},
+                                {"name":"clean","status":"clean","size":5},
+                                {"name":"unreadable","status":"error","error":"unavailable"}]}
+                    ]}}
+                    """)));
+    mvc.perform(
+            get("/rest-monitor/export")
+                .param("detail", "files")
+                .param("format", "json")
+                .param("mode", "async")
+                .param("page", "2"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.included_jobs").value(1))
+        .andExpect(jsonPath("$.matching_retained_jobs").value(1))
+        .andExpect(jsonPath("$.truncated").value(false))
+        .andExpect(jsonPath("$.failed_jobs").value(1))
+        .andExpect(jsonPath("$.infected_files").value(1))
+        .andExpect(jsonPath("$.failed_files").value(1))
+        .andExpect(jsonPath("$.files_scanned").value(2))
+        .andExpect(jsonPath("$.bytes_scanned").value(13))
+        .andExpect(jsonPath("$.daily[0].date").value("2026-01-01"))
+        .andExpect(jsonPath("$.threats[0].signature").value("Test.Signature"))
+        .andExpect(jsonPath("$.jobs[0].job_id").value("partial"));
+    mvc.perform(
+            get("/rest-monitor/export")
+                .param("detail", "files")
+                .param("format", "csv")
+                .param("mode", "async"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Report-Included-Jobs", "1"))
+        .andExpect(header().string("X-Report-Matching-Retained-Jobs", "1"))
+        .andExpect(header().string("X-Report-Truncated", "false"))
+        .andExpect(content().string(containsString("'=fixture")))
+        .andExpect(content().string(containsString("Test.Signature")))
+        .andExpect(content().string(containsString("unavailable")))
+        .andExpect(content().string(not(containsString("pending"))));
+    verify(externalApi, times(1)).read("history", java.util.Map.of());
+    org.assertj.core.api.Assertions.assertThat(audits.findTop200ByOrderByAtDesc())
+        .anyMatch(
+            event ->
+                "REST_REPORT_EXPORT".equals(event.getAction())
+                    && "SUCCESS".equals(event.getOutcome())
+                    && event.getDetails().contains("format=csv"));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void detailedReportDistinguishesLocalCapFromUnknownFilteredUpstreamCoverage() throws Exception {
+    when(externalApi.reportMaxJobs()).thenReturn(1);
+    String page =
+        """
+        {"total":2,"jobs":[{"id":"a","status":"completed","mode":"async"},
+                            {"id":"b","status":"completed","mode":"sync"}]}
+        """;
+    when(externalApi.read(eq("history"), anyMap()))
+        .thenReturn(
+            new RestApiBridge.ApiResponse(200, json.readTree(page)),
+            new RestApiBridge.ApiResponse(200, json.readTree(page.replace(":2,", ":10,"))));
+    mvc.perform(get("/rest-monitor/export").param("detail", "files").param("format", "json"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.included_jobs").value(1))
+        .andExpect(jsonPath("$.matching_retained_jobs").value(2))
+        .andExpect(jsonPath("$.truncated").value(true));
+    historyCache.invalidate();
+    mvc.perform(get("/rest-monitor/export").param("detail", "files").param("format", "json"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.matching_retained_jobs").value(10))
+        .andExpect(jsonPath("$.truncated").value(true));
+    mvc.perform(
+            get("/rest-monitor/export")
+                .param("detail", "files")
+                .param("format", "csv")
+                .param("mode", "async"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Report-Included-Jobs", "1"))
+        .andExpect(header().string("X-Report-Matching-Retained-Jobs", "unknown"))
+        .andExpect(header().string("X-Report-Truncated", "true"));
+    mvc.perform(
+            get("/rest-monitor/export")
+                .param("detail", "files")
+                .param("format", "json")
+                .param("mode", "unsupported"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  @WithMockUser(roles = "OPERATOR")
   void csvExportProtectsFormulasWithoutCorruptingIdsOrOrdinaryFields() throws Exception {
     when(externalApi.read(eq("history"), anyMap()))
         .thenReturn(
@@ -168,13 +320,13 @@ class RestMonitorIntegrationTest {
                 200,
                 json.readTree(
                     """
-                {"jobs":[
-                    {"job_id":"-5","status":"completed","mode":"async","request_id":"==x"},
-                    {"job_id":"+a","status":"clean","mode":"sync","request_id":"|cmd"},
-                    {"job_id":"plain-id","status":"normal","mode":"async","request_id":"abc-5"},
-                    {"job_id":"%value","status":"normal","mode":"sync","request_id":"hello,\\"world\\""}
-                ]}
-                """)));
+                    {"jobs":[
+                        {"job_id":"-5","status":"completed","mode":"async","request_id":"==x"},
+                        {"job_id":"+a","status":"clean","mode":"sync","request_id":"|cmd"},
+                        {"job_id":"plain-id","status":"normal","mode":"async","request_id":"abc-5"},
+                        {"job_id":"%value","status":"normal","mode":"sync","request_id":"hello,\\"world\\""}
+                    ]}
+                    """)));
     mvc.perform(get("/rest-monitor/export").param("format", "csv"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("\"'-5\"")))

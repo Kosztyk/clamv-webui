@@ -340,14 +340,14 @@ components:
         finishedAt: {type: string, format: date-time, nullable: true}
         signatures: {type: array, maxItems: 1000, items: {type: string, maxLength: 256}, description: Distinct sorted signature values only. Internal filenames and raw detection JSON are omitted. Missing/unreadable metadata produces an empty array.}
         durationMillis: {type: integer, format: int64, nullable: true, description: Execution duration from startedAt to finishedAt; queue time is excluded}
-        quarantineStatus: {type: string, enum: [PENDING, RECORDED, FAILED, NOT_RECORDED, NOT_APPLICABLE, UNKNOWN], description: Recorded quarantine evidence only; no live filesystem check. FAILED is an observed quarantine error and preserves the VIRUS_FOUND verdict. PATH/WATCH history without recorded outcomes is UNKNOWN.}
+        quarantineStatus: {type: string, enum: [PENDING, RECORDED, FAILED, INCOMPLETE, NOT_RECORDED, NOT_APPLICABLE, UNKNOWN], description: Recorded quarantine evidence only; no live filesystem check. FAILED indicates a quarantine error. INCOMPLETE means detection evidence was truncated and quarantine of all affected files is unconfirmed. Both preserve VIRUS_FOUND. PATH/WATCH history without recorded outcomes is UNKNOWN.}
         error: {$ref: '#/components/schemas/JobError'}
     JobError:
       type: object
       nullable: true
       required: [code, message]
       properties:
-        code: {type: string, enum: [POLICY_REJECTED, NO_ELIGIBLE_FILES, CONFIGURATION_UNAVAILABLE, LIMIT_EXCEEDED, SCAN_FAILED, QUARANTINE_FAILED]}
+        code: {type: string, enum: [POLICY_REJECTED, NO_ELIGIBLE_FILES, CONFIGURATION_UNAVAILABLE, LIMIT_EXCEEDED, SCAN_FAILED, QUARANTINE_FAILED, DETECTION_REPORT_TRUNCATED]}
         message: {type: string, description: Fixed public summary; raw daemon and exception messages are never returned}
     JobPage:
       type: object

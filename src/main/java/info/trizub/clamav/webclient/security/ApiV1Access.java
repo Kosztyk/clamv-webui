@@ -2,6 +2,7 @@ package info.trizub.clamav.webclient.security;
 
 import info.trizub.clamav.webclient.model.ClamdEndpoint;
 import info.trizub.clamav.webclient.model.ScanJob;
+import info.trizub.clamav.webclient.service.ApiCredentialService;
 import info.trizub.clamav.webclient.service.SettingsService;
 import java.nio.file.Path;
 import org.springframework.security.access.AccessDeniedException;
@@ -23,23 +24,23 @@ public class ApiV1Access {
   public void require(Authentication auth, String scope) {
     if (auth == null || !auth.isAuthenticated())
       throw new AccessDeniedException("Authentication required");
+    if (scope == null || !ApiCredentialService.ALLOWED_SCOPES.contains(scope))
+      throw new AccessDeniedException("Unknown scope");
     ApiTokenPrincipal token = principal(auth);
     if (token != null) {
       if (!token.scopes().contains(scope))
         throw new AccessDeniedException("Insufficient token scope");
       return;
     }
-    boolean admin = hasRole(auth, "ADMIN");
-    if (!admin
-        && (scope.equals("audit:read")
-            || (scope.startsWith("scan:") && !hasRole(auth, "OPERATOR"))
-            || (scope.equals("jobs:read") && !hasRole(auth, "OPERATOR"))
-            || (!scope.equals("audit:read")
-                && !scope.startsWith("scan:")
-                && !scope.equals("jobs:read")
-                && !hasRole(auth, "VIEWER")
-                && !hasRole(auth, "OPERATOR"))))
-      throw new AccessDeniedException("Insufficient role");
+    if (hasRole(auth, "ADMIN")) return;
+    boolean allowed =
+        switch (scope) {
+          case "health:read", "endpoints:read" ->
+              hasRole(auth, "VIEWER") || hasRole(auth, "OPERATOR");
+          case "scan:upload", "scan:path", "jobs:read" -> hasRole(auth, "OPERATOR");
+          default -> false;
+        };
+    if (!allowed) throw new AccessDeniedException("Insufficient role");
   }
 
   private boolean hasRole(Authentication auth, String role) {
@@ -57,12 +58,6 @@ public class ApiV1Access {
 
   public void job(Authentication auth, ScanJob job) {
     ApiTokenPrincipal token = principal(auth);
-    if (token != null
-        && !token.endpointIds().isEmpty()
-        && (job == null
-            || job.getEndpoint() == null
-            || !token.endpointIds().contains(job.getEndpoint().getId())))
-      throw new AccessDeniedException("Job endpoint not permitted by token");
     if (token != null && !new TokenJobScope(token).allows(job))
       throw new AccessDeniedException("Job not permitted by token restrictions");
   }

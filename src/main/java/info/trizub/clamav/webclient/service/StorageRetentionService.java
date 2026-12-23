@@ -116,7 +116,8 @@ public class StorageRetentionService {
     if (quarantineArtifacts == null) return true; // Direct-constructor legacy tests.
     for (QuarantineArtifact artifact : quarantineArtifacts.findByJobIdOrderByIdAsc(row.id())) {
       try {
-        if (java.nio.file.Files.exists(
+        // A failed stat (for example an inaccessible mount) does not establish absence.
+        if (!java.nio.file.Files.notExists(
             java.nio.file.Path.of(artifact.getDestinationPath()),
             java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
       } catch (RuntimeException invalidPath) {

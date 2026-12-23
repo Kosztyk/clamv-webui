@@ -183,7 +183,7 @@ func TestMCPDiscoveryToolsAndResources(t *testing.T) {
 		t.Fatal("wrong accepted state", path)
 	}
 	mcpDecode[job](t, mcpCall(t, session, "clamav_get_job", map[string]any{"job_id": "scan-1"}, false))
-	health := mcpDecode[mcpHealthResult](t, mcpCall(t, session, "clamav_check_health", map[string]any{}, false))
+	health := mcpDecode[healthReport](t, mcpCall(t, session, "clamav_check_health", map[string]any{}, false))
 	if health.Health.Freshness != "STALE" || health.Metrics.Threads["busy"] != 2 {
 		t.Fatal("health lost", health)
 	}
@@ -381,6 +381,28 @@ func (tr mcpAuthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return tr.base.RoundTrip(copy)
 }
 
+func TestMCPResponsePrivacyOnImplicitWriteAndFlush(t *testing.T) {
+	for _, flush := range []bool{false, true} {
+		recorder := httptest.NewRecorder()
+		w := &mcpResponseWriter{ResponseWriter: recorder}
+		w.Header().Set("Cache-Control", "no-cache, no-transform")
+		if flush {
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := w.Write([]byte("result")); err != nil {
+			t.Fatal(err)
+		}
+		result := recorder.Result()
+		result.Body.Close()
+		if recorder.Flushed != flush || result.StatusCode != http.StatusOK ||
+			result.Header.Get("Cache-Control") != "no-store, no-transform" || recorder.Body.String() != "result" {
+			t.Fatalf("incorrect response after flush=%v", flush)
+		}
+	}
+}
+
 func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 	b, _ := testMCPBridge(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, []endpoint{{7, "Primary", true}}) })
 	token := strings.Repeat("m", 40)
@@ -396,6 +418,7 @@ func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 	}{
 		{"", "", "", 401}, {"wrong", "", "", 401}, {token, "https://attacker.example", "", 403},
 		{token, "null", "", 403}, {token, "", "attacker.example", 403},
+		{token, "", "", 200},
 	} {
 		request, _ := http.NewRequest("POST", server.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}`))
 		request.Header.Set("Content-Type", "application/json")
@@ -416,6 +439,9 @@ func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != test.code {
 			t.Fatalf("HTTP protections: got %d expected %d", response.StatusCode, test.code)
+		}
+		if got := response.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+			t.Fatalf("MCP response %d lacks no-store: %q", response.StatusCode, got)
 		}
 	}
 	for _, version := range []string{"2025-11-25", "2026-07-28"} {
@@ -445,7 +471,7 @@ func TestMCPStreamableHTTPAuthenticationOriginsAndProtocol(t *testing.T) {
 	if response.StatusCode != 413 {
 		t.Fatal("unbounded HTTP frame", response.StatusCode)
 	}
-	for _, origin := range []string{"*", "http://assistant.example", "https://assistant.example/path", "https://user:password@assistant.example"} {
+	for _, origin := range []string{"*", "https://*.example", "https://assistant.example?", "http://assistant.example", "https://assistant.example/path", "https://user:password@assistant.example"} {
 		if _, err := mcpHTTPHandler(b.server(testVersion), token, []string{origin}); err == nil {
 			t.Fatal("invalid Origin accepted", origin)
 		}
@@ -468,7 +494,7 @@ func TestMCPOptionsAndHTTPSecretValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, secret := range []string{"", "short", strings.Repeat("x", 32) + "\n"} {
+	for _, secret := range []string{"", "short", strings.Repeat("x", 32) + "\n", strings.Repeat("x", 32) + "\x00"} {
 		if _, err := mcpHTTPToken("", func(string) string { return secret }); err == nil {
 			t.Fatal("invalid HTTP secret")
 		}
@@ -533,4 +559,89 @@ func TestMCPHTTPApplicationLifecycle(t *testing.T) {
 	case <-time.After(6 * time.Second):
 		t.Fatal("listener did not stop")
 	}
+}
+
+func TestMCPConcurrentBasicWritesKeepCSRFSessionsSeparate(t *testing.T) {
+	// Delay the first CSRF body until the second write has used its own cookie.
+	firstHeaders := make(chan struct{})
+	secondPosted := make(chan struct{})
+	var issued atomic.Int64
+	h := testCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/csrf":
+			n := issued.Add(1)
+			token := fmt.Sprintf("session-%d", n)
+			http.SetCookie(w, &http.Cookie{Name: "JSESSIONID", Value: token, Path: "/", Secure: true})
+			if n == 1 {
+				w.(http.Flusher).Flush()
+				close(firstHeaders)
+				select {
+				case <-secondPosted:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			writeJSON(w, map[string]string{"token": token, "headerName": "X-CSRF-TOKEN"})
+		case "/api/v1/scans/paths":
+			header := r.Header.Get("X-CSRF-TOKEN")
+			if header == "session-2" {
+				close(secondPosted)
+			}
+			cookie, err := r.Cookie("JSESSIONID")
+			if err != nil || cookie.Value != header {
+				t.Error("CSRF token paired with a different session")
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			writeJSON(w, map[string]string{"jobId": header})
+		default:
+			t.Error("unexpected route", r.URL.Path)
+		}
+	})
+	client, err := newClient(h.server.URL, credential{Username: "tester", Password: "synthetic"}, h.ca, 5*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.close()
+	b, err := newMCPBridge(client, 1, mcpOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	finished := make(chan error, 2)
+	submit := func() {
+		_, _, err := b.scanPath(ctx, nil, mcpPathArgs{Path: "/samples"})
+		finished <- err
+	}
+	go submit()
+	select {
+	case <-firstHeaders:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	go submit()
+	for range 2 {
+		if err := <-finished; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestMCPRejectsMissingVerdictAndNullResponse(t *testing.T) {
+	b, _ := testMCPBridge(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/jobs/test-job":
+			writeJSON(w, job{ID: "test-job", Status: "FINISHED"})
+		case "/api/v1/endpoints":
+			writeJSON(w, nil)
+		default:
+			t.Error("unexpected route", r.URL.Path)
+		}
+	})
+	session := mcpSession(t, b.server(testVersion))
+	mcpCall(t, session, "clamav_get_job", map[string]string{"job_id": "test-job"}, true)
+	mcpCall(t, session, "clamav_list_endpoints", map[string]any{}, true)
 }

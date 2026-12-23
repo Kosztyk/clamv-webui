@@ -524,3 +524,89 @@ func TestCredentialInputIsCancellable(t *testing.T) {
 		t.Fatal("credential input ignored cancellation")
 	}
 }
+
+func TestBatchUploadRequiresOneDistinctJobPerFile(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		ids  []string
+		code int
+	}{
+		{"missing", []string{"a"}, 1},
+		{"duplicate", []string{"a", "a"}, 1},
+		{"invalid", []string{"a", ""}, 1},
+		{"valid", []string{"a", "b"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := testCLI(t, func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(http.StatusAccepted)
+				writeJSON(w, submitted{Created: len(tc.ids), JobIDs: tc.ids})
+			})
+			check(t, h.run("scan", "upload", first, second, "--json"), tc.code)
+		})
+	}
+}
+
+func TestWaitRejectsInconsistentCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name                                                         string
+		progressStatus, progressVerdict, detailStatus, detailVerdict string
+	}{
+		{"premature completion", "RUNNING", "", "RUNNING", ""},
+		{"unfinished detail", "FINISHED", "", "RUNNING", ""},
+		{"missing verdict", "FINISHED", "", "FINISHED", ""},
+		{"conflicting verdict", "FINISHED", "VIRUS_FOUND", "FINISHED", "OK"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := testCLI(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/scans/paths":
+					writeJSON(w, map[string]string{"jobId": "test-job"})
+				case "/api/v1/jobs/test-job/progress":
+					writeJSON(w, progress{JobID: "test-job", Status: tc.progressStatus, Completed: true, Verdict: tc.progressVerdict})
+				case "/api/v1/jobs/test-job":
+					writeJSON(w, job{ID: "test-job", Status: tc.detailStatus, Verdict: tc.detailVerdict})
+				default:
+					t.Error("unexpected route", r.URL.Path)
+				}
+			})
+			res := h.run("scan", "path", "/samples", "--wait", "--json", "--timeout=2s")
+			check(t, res, 1)
+			if res.out != "" || !strings.Contains(res.stderr, "test-job") {
+				t.Fatal("inconsistent scan returned a result or lost its accepted job ID")
+			}
+		})
+	}
+}
+
+func TestNoImplicitCredentialsForUnboundConfig(t *testing.T) {
+	h := testCLI(t, func(http.ResponseWriter, *http.Request) { t.Error("unbound credentials reached API") })
+	h.env = map[string]string{}
+	if err := saveConfig(h.config, config{Version: 1, Auth: credential{Token: "synthetic"}}); err != nil {
+		t.Fatal(err)
+	}
+	check(t, h.run("status"), 2)
+	check(t, h.run("config", "set-server", "https://example.test?"), 2)
+}
+
+func TestBearerCallsIgnoreResponseCookies(t *testing.T) {
+	h := testCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" {
+			t.Error("Bearer call reused a session cookie")
+		}
+		if r.URL.Path == "/api/v1/health/clamd" {
+			http.SetCookie(w, &http.Cookie{Name: "JSESSIONID", Value: "synthetic", Path: "/", Secure: true})
+			writeJSON(w, health{Connectivity: "UP", Freshness: "FRESH"})
+		} else {
+			writeJSON(w, metrics{OK: true})
+		}
+	})
+	check(t, h.run("status"), 0)
+}

@@ -360,13 +360,9 @@ public class QuarantineArtifactCoordinator {
         } else if (Boolean.FALSE.equals(job.getQuarantineRequested())
             || !settings.quarantineEnabled()) {
           result = new QuarantineService.Result(null, false);
-        } else if (directory == null) {
-          // Legacy staged scans have no persisted target type: never
-          // infer directory access from an altered post-crash filesystem.
-          result = new QuarantineService.Result(null, true);
         } else {
-          // A crash before batch reservation leaves no identity evidence.
-          // Do not fingerprint an arbitrary replacement on restart.
+          // A legacy scan without a target type or a crash before reservation leaves
+          // insufficient identity evidence. Never trust a replacement on restart.
           result = new QuarantineService.Result(null, true);
         }
         if (firstMoved == null) firstMoved = result.path();

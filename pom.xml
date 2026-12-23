@@ -398,7 +398,7 @@
                         <effort>Max</effort>
                         <threshold>Low</threshold>
                         <xmlOutput>true</xmlOutput>
-                        <xmlOutputFilename>spotbugs.xml</xmlOutputFilename>
+                        <spotbugsXmlOutputFilename>spotbugsXml.xml</spotbugsXmlOutputFilename>
                         <failOnError>true</failOnError>
                         <!-- FindSecBugs 1.14.0 crashes in this detector on the POSIX helpers.
                              UploadStorageTest and the native isolation smoke test assert file modes. -->

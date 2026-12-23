@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import info.trizub.clamav.webclient.api.v1.ApiV1Dtos;
 import info.trizub.clamav.webclient.metrics.ScanMetrics;
 import info.trizub.clamav.webclient.model.ScanJob;
 import info.trizub.clamav.webclient.model.ScanJobStatus;
@@ -22,6 +23,33 @@ import xyz.capybara.clamav.commands.scan.result.ScanResult;
 
 class Issue29PartialJobVerdictTest {
   @TempDir Path tempDir;
+
+  @Test
+  void omittedPathsStillCommunicateAnIncompletePositiveWithoutDuplicateWarnings() {
+    var repo = mock(ScanJobRepository.class);
+    var quarantine = mock(QuarantineService.class);
+    var job = new ScanJob();
+    job.setId("truncated");
+    job.setType(ScanJobType.PATH);
+    job.setStatus(ScanJobStatus.RUNNING);
+    when(repo.findById(job.getId())).thenReturn(Optional.of(job));
+    ReflectionTestUtils.invokeMethod(
+        createService(repo, quarantine),
+        "handleResult",
+        job.getId(),
+        ScanJobType.PATH,
+        new ScanResult.VirusFound(Map.of()),
+        null,
+        DetectionReportLimiter.WARNING,
+        tempDir,
+        true);
+    assertThat(job.getVerdict()).isEqualTo(ScanVerdict.VIRUS_FOUND);
+    assertThat(job.getErrorMessage()).isEqualTo(DetectionReportLimiter.WARNING);
+    var response = ApiV1Dtos.Job.from(job);
+    assertThat(response.quarantineStatus()).isEqualTo("INCOMPLETE");
+    assertThat(response.error().code()).isEqualTo("DETECTION_REPORT_TRUNCATED");
+    verifyNoInteractions(quarantine);
+  }
 
   @Test
   void partialCleanResultsArePersistedAsErrorInsteadOfFalseOk() {

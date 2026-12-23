@@ -234,6 +234,7 @@ The [standalone H2 and bundled ClamD example](examples/compose/standalone-h2.yam
 ## Persistence and security essentials
 
 - The Web UI image runs as **UID/GID `10001:10001`**. Existing bind-mounted `conf` and `data` folders must be writable by that identity before upgrading. See [non-root deployment and permission migration](DOCUMENTATION.md#doc-docs-non-root-container), including Docker Desktop, named volumes, Unix sockets and Kubernetes examples.
+- On Linux, the application user must own `conf/clamav-web-client.properties` so it can set mode `0600`. A missing file is created automatically. If the file cannot be initialized, normal startup stops and protected recovery at `/setup/` reports HTTP 503 on the liveness endpoint. Check the file owner and write access to the parent directory, correct the mount or permissions, then restart the Web UI. Keep the existing file to preserve your settings.
 - Preserve `./conf` (settings and encrypted identity key), `./data` (uploads, quarantine and default H2 database), and your external SQL backups together. Do **not** run `docker compose down -v` as an upgrade procedure.
 - H2 is for **one** instance. PostgreSQL/MySQL/MariaDB are supported as database backends, **not** as multi-replica HA for this app. Flyway runs versioned migrations and Hibernate validates; **never enable auto-baselining for an unreviewed existing DB**.
 - ClamD TCP 3310 is normally unauthenticated; never publish it to the internet. Browser authentication and API tokens do **not** secure ClamD's raw TCP port.

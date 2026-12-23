@@ -2,13 +2,17 @@ package info.trizub.clamav.webclient.model;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import org.hibernate.annotations.DynamicUpdate;
 
 /** Only a SHA-256 digest is persisted; raw bearer credentials are never stored. */
 @Entity
+@DynamicUpdate // A delayed last-used update must never write an old revocation state.
 @Table(
     name = "api_credentials",
     indexes = @Index(name = "idx_api_credentials_hash", columnList = "token_hash", unique = true))
 public class ApiCredential {
+  public static final int ENDPOINT_IDS_LENGTH = 1024;
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
@@ -25,7 +29,7 @@ public class ApiCredential {
   @Column(nullable = false, length = 512)
   private String scopes;
 
-  @Column(length = 1024)
+  @Column(length = ENDPOINT_IDS_LENGTH)
   private String endpointIds;
 
   @Column(length = 2048)
