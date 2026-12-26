@@ -4,8 +4,10 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
+@DynamicUpdate // A login timestamp must never undo a concurrent password reset or disable.
 @Table(name = "app_users")
 public class AppUser {
 

@@ -18,10 +18,10 @@ class RestReportServiceTest {
         (ObjectNode)
             json.readTree(
                 """
-            {"id":"id","status":"completed","verdict":"clean","created_at":"2026-09-01T10:00:00Z",
-             "started_at":"2026-09-01T10:00:01Z","finished_at":"2026-09-01T10:00:03Z","files":
-             [{"name":"=HYPERLINK(\"https://example.invalid\")","size":12,"status":"clean","result":{"viruses":[]}}]}
-            """
+                {"id":"id","status":"completed","verdict":"clean","created_at":"2026-09-01T10:00:00Z",
+                 "started_at":"2026-09-01T10:00:01Z","finished_at":"2026-09-01T10:00:03Z","files":
+                 [{"name":"=HYPERLINK(\"https://example.invalid\")","size":12,"status":"clean","result":{"viruses":[]}}]}
+                """
                     .replace("=HYPERLINK(\"https://example.invalid\")", "=malicious"));
     j.put("id", id).put("status", status).put("verdict", verdict);
     ObjectNode f = (ObjectNode) j.path("files").get(0);
@@ -48,6 +48,34 @@ class RestReportServiceTest {
     report.put("jobs", jobs);
     assertThat(RestReportService.csv(report)).contains("\"'=malicious\"").contains("Eicar");
     assertThat(RestReportService.cell("  @SUM(1)")).startsWith("\"'");
+  }
+
+  @Test
+  void groupsByUtcDayAndKeepsUnknownOrFailedOutcomesSeparateFromClean() throws Exception {
+    var jobs =
+        json.readTree(
+            """
+            [
+              {"status":"completed","verdict":"not_infected","created_at":"2026-01-02T00:15:00+02:00"},
+              {"status":"completed","verdict":"virus_found","created_at":"2026-01-01T22:15:00Z"},
+              {"status":"cancelled","created_at":"invalid-date"},
+              {"status":"completed","verdict":"error"},
+              {"status":"running","infected":false},
+              {"status":"completed"}
+            ]
+            """);
+    var report = RestReportService.summarize(jobs.valueStream().toList());
+    assertThat(report)
+        .containsEntry("clean_jobs", 1L)
+        .containsEntry("infected_jobs", 1L)
+        .containsEntry("failed_jobs", 2L)
+        .containsEntry("pending_jobs", 1L)
+        .containsEntry("unknown_jobs", 1L);
+    JsonNode daily = json.valueToTree(report.get("daily"));
+    assertThat(daily.size()).isEqualTo(2);
+    assertThat(daily.get(0).path("date").asText()).isEqualTo("2026-01-01");
+    assertThat(daily.get(0).path("total").asLong()).isEqualTo(2L);
+    assertThat(daily.get(1).path("date").asText()).isEqualTo("unknown");
   }
 
   @Test

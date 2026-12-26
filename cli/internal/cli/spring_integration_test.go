@@ -180,7 +180,7 @@ func testSpringMCP(t *testing.T, h *harness, binary, password, token, clean, inf
 			if path.Status != "ACCEPTED" {
 				t.Fatal("path not accepted")
 			}
-			health := mcpDecode[mcpHealthResult](t, mcpCall(t, session, "clamav_check_health", map[string]any{}, false))
+			health := mcpDecode[healthReport](t, mcpCall(t, session, "clamav_check_health", map[string]any{}, false))
 			if health.Health.Connectivity != "UP" || health.Health.DatabaseTimestamp == nil || health.Metrics.Threads["live"] != 5 || health.Metrics.Queue["items"] != 0 {
 				t.Fatal("native MCP health", health)
 			}

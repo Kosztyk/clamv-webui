@@ -64,6 +64,8 @@ class UploadBatchPersistenceTest {
   @Autowired ScanJobService service;
   @Autowired UploadStorageService uploads;
   @Autowired ScanJobRepository jobs;
+  @Autowired QuarantineArtifactRepository artifacts;
+  @Autowired jakarta.persistence.EntityManagerFactory entityManagerFactory;
   @Autowired AuditEventRepository audits;
   @Autowired ClamdEndpointRepository endpoints;
   @Autowired javax.sql.DataSource dataSource;
@@ -215,6 +217,43 @@ class UploadBatchPersistenceTest {
   }
 
   @Test
+  void retentionUsesBoundedQueriesAndChecksEveryPageOfDestinations() throws Exception {
+    Instant now = Instant.parse("2026-11-10T12:00:00Z");
+    when(settings.jobRetentionDays()).thenReturn(1L);
+    var old = new ArrayList<ScanJob>();
+    for (int n = 0; n < 500; n++)
+      old.add(oldJob("batch-" + n, ScanJobStatus.FINISHED, Instant.EPOCH));
+    jobs.saveAllAndFlush(old);
+    Path evidence = Files.writeString(folder.resolve("evidence"), "keep");
+    var records = new ArrayList<QuarantineArtifact>();
+    for (int n = 0; n <= 500; n++) {
+      String path = (n == 500 ? evidence : folder.resolve("missing-" + n)).toString();
+      records.add(
+          new QuarantineArtifact(
+              String.format(Locale.ROOT, "%032d", n),
+              "batch-1",
+              folder.resolve("source-" + n).toString(),
+              path,
+              "[]"));
+    }
+    artifacts.saveAllAndFlush(records);
+    var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+    boolean enabled = stats.isStatisticsEnabled();
+    stats.setStatisticsEnabled(true);
+    long before = stats.getPrepareStatementCount();
+    try {
+      new StorageRetentionService(
+              settings, uploads, jobs, audits, artifacts, Clock.fixed(now, ZoneOffset.UTC))
+          .clean();
+      assertThat(stats.getPrepareStatementCount() - before).isBetween(4L, 8L);
+    } finally {
+      stats.setStatisticsEnabled(enabled);
+    }
+    assertThat(jobs.findAll()).extracting(ScanJob::getId).containsExactly("batch-1");
+    assertThat(artifacts.count()).isEqualTo(501);
+  }
+
+  @Test
   void optionalHistoryRetentionPrunesAllOldBatchesAndKeepsActiveRecentAndQuarantinedJobs()
       throws Exception {
     Instant now = Instant.parse("2026-11-10T12:00:00Z"), old = now.minus(Duration.ofDays(10));
@@ -245,7 +284,8 @@ class UploadBatchPersistenceTest {
     ReflectionTestUtils.setField(recent, "at", now);
     history.add(recent);
     audits.saveAllAndFlush(history);
-    new StorageRetentionService(settings, uploads, jobs, audits, Clock.fixed(now, ZoneOffset.UTC))
+    new StorageRetentionService(
+            settings, uploads, jobs, audits, artifacts, Clock.fixed(now, ZoneOffset.UTC))
         .clean();
     assertThat(jobs.findAll())
         .extracting(ScanJob::getId)
@@ -276,7 +316,8 @@ class UploadBatchPersistenceTest {
       auditRows.add(event);
     }
     audits.saveAllAndFlush(auditRows);
-    new StorageRetentionService(settings, uploads, jobs, audits, Clock.fixed(now, ZoneOffset.UTC))
+    new StorageRetentionService(
+            settings, uploads, jobs, audits, artifacts, Clock.fixed(now, ZoneOffset.UTC))
         .clean();
     assertThat(jobs.findAll()).extracting(ScanJob::getId).containsExactly("fresh-finished");
     assertThat(audits.count()).isZero();
@@ -288,7 +329,7 @@ class UploadBatchPersistenceTest {
     var event = new AuditEvent("admin", "LOGIN", "keep", "SUCCESS", null, "127.0.0.1", null);
     ReflectionTestUtils.setField(event, "at", Instant.EPOCH);
     audits.saveAndFlush(event);
-    new StorageRetentionService(settings, uploads, jobs, audits).clean();
+    new StorageRetentionService(settings, uploads, jobs, audits, artifacts).clean();
     assertThat(jobs.count()).isEqualTo(1);
     assertThat(audits.count()).isEqualTo(1);
   }

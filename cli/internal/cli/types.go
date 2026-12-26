@@ -62,6 +62,11 @@ type audit struct {
 	JobID      *string   `json:"jobId"`
 }
 
+type healthReport struct {
+	Health  health  `json:"health"`
+	Metrics metrics `json:"metrics"`
+}
+
 type health struct {
 	EndpointID        int64      `json:"endpointId"`
 	Endpoint          string     `json:"endpoint"`

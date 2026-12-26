@@ -174,7 +174,7 @@
       this.reviewButton.addEventListener('click', () => this.review());
       bottom.querySelector('.cc-bottom-actions').append(this.reviewButton);
       if (this.setup && this.view.canStart) {
-        const start = node('button', {type: 'button', class: 'cc-button'}, 'Start application');
+        const start = node('button', {type: 'button', class: 'cc-button', disabled: this.view.databaseChoiceRequired}, 'Start application');
         start.addEventListener('click', () => this.start(start)); bottom.querySelector('.cc-bottom-actions').append(start);
       }
       this.content.append(bottom); this.count();
@@ -366,6 +366,8 @@
       const rows = node('tbody'); review.changes.forEach(change => rows.append(node('tr', {}, node('td', {}, change.label), node('td', {}, change.before || '—'), node('td', {}, change.after || '—'), node('td', {}, change.apply === 'live' ? 'Apply live' : 'Restart required')))); table.append(rows); dialog.append(table);
       let acknowledge, username, password;
       if (review.databaseChange) {
+        if (this.view.databaseChoiceRequired && !review.changes.some(change => change.key === 'spring.datasource.url'))
+          dialog.append(node('p', {class: 'cc-restart'}, 'This review does not select a database. Restore the external connection or review the database selection separately before starting.'));
         acknowledge = node('input', {type: 'checkbox'});
         dialog.append(node('p', {class: 'cc-note'}, 'Changing this connection does not copy accounts, jobs or audit history. A different database can appear empty. Review legacy baselining separately.'), node('label', {class: 'cc-acknowledge'}, acknowledge, 'I have backed up the existing database and understand this changes the connection without migrating data.'));
       }

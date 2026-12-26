@@ -43,7 +43,7 @@ class PrometheusMetricsContractTest {
       var top = mock(ClamdTopService.class);
       when(endpoints.all()).thenReturn(List.of(endpoint));
       when(top.snapshot(1L)).thenReturn(ClamdTelemetryFixture.snapshot());
-      var collector = new ClamdMetricsCollector(registry, endpoints, top, 12, 30000, "UTC");
+      var collector = new ClamdMetricsCollector(registry, endpoints, top, 12, "UTC");
       collector.poll();
       String text = registry.scrape();
       // Micrometer holds weak references to the collector's gauge state.

@@ -114,9 +114,14 @@ def release_fixture():
                               'annotations':{'vnd.docker.reference.type':'attestation-manifest','vnd.docker.reference.digest':digest}})
         (image/'oci-index.json').write_text(json.dumps({'schemaVersion':2,'mediaType':'application/vnd.oci.image.index.v1+json','manifests':manifests}))
         for arch in ('amd64','arm64'):
-            (image/f'sbom-{arch}.cdx.json').write_text(json.dumps({'bomFormat':'CycloneDX','specVersion':'1.6','components':[{'name':'fixture','type':'library'}]}))
+            apk_arch = {'amd64': 'x86_64', 'arm64': 'aarch64'}[arch]
+            component = {'name': 'musl', 'type': 'library', 'version': '1.2.6-r7',
+                         'purl': f'pkg:apk/alpine/musl@1.2.6-r7?arch={apk_arch}&distro=3.25.1'}
+            (image/f'sbom-{arch}.cdx.json').write_text(json.dumps({
+                'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'components': [component]}))
         (image/'CVE-2026-107891.vex.json').write_text(json.dumps(vexrelease.build_document(
-            'ghcr.io/kosztyk/clamav-web-client','sha256:'+'a'*64,'2.1.0-beta2','2026-11-20T07:00:00Z')))
+            'ghcr.io/kosztyk/clamav-web-client','sha256:'+'a'*64,'2.1.0-beta2','2026-11-20T07:00:00Z',
+            versions=vexrelease.verified_package_versions(image))))
         combined=root/'combined'
         files=assets.make_release('v2.1.0-beta2',jar,cli,combined,src,image,evidence)
         assert len(files)==16

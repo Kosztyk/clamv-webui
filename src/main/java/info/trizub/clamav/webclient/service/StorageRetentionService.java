@@ -20,14 +20,6 @@ public class StorageRetentionService {
   private final QuarantineArtifactRepository quarantineArtifacts;
   private final Clock clock;
 
-  public StorageRetentionService(
-      SettingsService settings,
-      UploadStorageService uploads,
-      ScanJobRepository jobs,
-      AuditEventRepository audits) {
-    this(settings, uploads, jobs, audits, null, Clock.systemUTC());
-  }
-
   @org.springframework.beans.factory.annotation.Autowired
   public StorageRetentionService(
       SettingsService settings,
@@ -36,15 +28,6 @@ public class StorageRetentionService {
       AuditEventRepository audits,
       QuarantineArtifactRepository quarantineArtifacts) {
     this(settings, uploads, jobs, audits, quarantineArtifacts, Clock.systemUTC());
-  }
-
-  StorageRetentionService(
-      SettingsService settings,
-      UploadStorageService uploads,
-      ScanJobRepository jobs,
-      AuditEventRepository audits,
-      Clock clock) {
-    this(settings, uploads, jobs, audits, null, clock);
   }
 
   StorageRetentionService(
@@ -99,7 +82,11 @@ public class StorageRetentionService {
       // directory scan. Never delete a job (and cascade-delete its journal)
       // while *any* recorded quarantine artifact remains on disk.
       List<String> ids =
-          batch.stream().filter(this::allArtifactsAbsent).map(ScanJobRetentionRow::id).toList();
+          batch.stream()
+              .filter(row -> uploads.artifactsAbsent(row.storedPath(), row.quarantinePath()))
+              .map(ScanJobRetentionRow::id)
+              .toList();
+      if (!ids.isEmpty()) ids = withoutJournaledFiles(ids, batchSize);
       if (!ids.isEmpty()) {
         jobs.deleteAllByIdInBatch(ids);
         removed += ids.size();
@@ -111,20 +98,30 @@ public class StorageRetentionService {
     if (removed > 0) log.info("Retention pruned {} completed job records", removed);
   }
 
-  private boolean allArtifactsAbsent(ScanJobRetentionRow row) {
-    if (!uploads.artifactsAbsent(row.storedPath(), row.quarantinePath())) return false;
-    if (quarantineArtifacts == null) return true; // Direct-constructor legacy tests.
-    for (QuarantineArtifact artifact : quarantineArtifacts.findByJobIdOrderByIdAsc(row.id())) {
-      try {
-        if (java.nio.file.Files.exists(
-            java.nio.file.Path.of(artifact.getDestinationPath()),
-            java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
-      } catch (RuntimeException invalidPath) {
-        // Do not erase forensic history if its filesystem status is uncertain.
-        return false;
+  private List<String> withoutJournaledFiles(List<String> ids, PageRequest page) {
+    Set<String> retained = new HashSet<>();
+    String after = "";
+    while (true) {
+      if (Thread.currentThread().isInterrupted()) return List.of();
+      var destinations = quarantineArtifacts.retentionDestinations(ids, after, page);
+      for (var artifact : destinations) {
+        if (!definitelyAbsent(artifact.destinationPath())) retained.add(artifact.jobId());
       }
+      if (destinations.size() < page.getPageSize() || retained.size() == ids.size()) break;
+      after = destinations.get(destinations.size() - 1).id();
     }
-    return true;
+    return ids.stream().filter(id -> !retained.contains(id)).toList();
+  }
+
+  private static boolean definitelyAbsent(String destination) {
+    try {
+      return destination != null
+          && !destination.isBlank()
+          && java.nio.file.Files.notExists(
+              java.nio.file.Path.of(destination), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    } catch (java.nio.file.InvalidPathException | SecurityException invalidPath) {
+      return false;
+    }
   }
 
   private void pruneAudits() {

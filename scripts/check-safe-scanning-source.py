@@ -10,9 +10,10 @@ for key, default in (
     ('UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM', 'true'),
 ):
     assert re.search(
-        rf'applyEnvironmentOverride\(\s*{key}\s*,\s*ENV_{key}\s*,\s*"{default}"\s*\)',
+        rf'props\.putIfAbsent\(\s*{key}\s*,\s*"{default}"\s*\)',
         java,
-    ), f'Unexpected environment fallback for {key}'
+    ), f'Unexpected persisted default for {key}'
+    assert re.search(rf'case\s+{key}\s*->\s*ENV_{key}\s*;', java), key
     assert re.search(rf'resolved\(\s*{key}\s*,\s*"{default}"\s*\)', java), key
 catalog = json.loads((root / 'src/main/resources/configuration-center/catalog.json').read_text())
 fields = {item['key']:item for item in catalog['fields']}

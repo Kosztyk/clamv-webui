@@ -29,7 +29,10 @@ checks = {
     'round-trip normal test present': 'preservesOrdinaryValuesAndCsvEscapingExactly' in test,
     'HTTP export regression present': 'csvExportProtectsFormulasWithoutCorruptingIdsOrOrdinaryFields' in integration,
     'detailed report export regression present': 'detailedCsvUsesTheSameLosslessSpreadsheetProtection' in (tests/'service/RestReportServiceTest.java').read_text(),
-    'JSON export remains supported': '"json".equalsIgnoreCase(format)' in web,
+    'JSON export remains supported': all(marker in web for marker in (
+        'JSON_FORMAT = "json"', 'JSON_FORMAT.equalsIgnoreCase(format)',
+        'json ? jobs.toString()', 'json ? mapper.valueToTree(report).toString()',
+    )),
 }
 for name, passed in checks.items():
     print(('PASS' if passed else 'FAIL') + ': ' + name)

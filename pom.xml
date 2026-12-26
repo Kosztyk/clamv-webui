@@ -13,7 +13,7 @@
 
 	<groupId>info.trizub.clamav</groupId>
 	<artifactId>clamav-web-client</artifactId>
-	<version>2.1.1</version>
+	<version>2.1.1-beta.4</version>
 	<packaging>jar</packaging>
 	<name>clamav-web-client</name>
 	<description>Web client for ClamAV antivirus service</description>
@@ -398,7 +398,7 @@
                         <effort>Max</effort>
                         <threshold>Low</threshold>
                         <xmlOutput>true</xmlOutput>
-                        <xmlOutputFilename>spotbugs.xml</xmlOutputFilename>
+                        <spotbugsXmlOutputFilename>spotbugsXml.xml</spotbugsXmlOutputFilename>
                         <failOnError>true</failOnError>
                         <!-- FindSecBugs 1.14.0 crashes in this detector on the POSIX helpers.
                              UploadStorageTest and the native isolation smoke test assert file modes. -->

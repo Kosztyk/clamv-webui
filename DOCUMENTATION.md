@@ -32,14 +32,14 @@ Use the current deployment and upgrade instructions for a new installation. Rele
 
 **Documentation edition:** 13 December 2026
 
-**Source edition:** [ClamAV Web UI 2.1.1](#doc-docs-releases-v2-1-1), including `clamctl` and its MCP server
+**Source edition:** [ClamAV Web UI v2.1.1b4](#doc-docs-releases-v2-1-1-beta-4), including `clamctl` and its MCP server
 
 **Example registry image:** `kosztyk/clamav-web-client:v2`
 **Current local build tag:** `clamav-web-client:2.1.1-local`
 
 This is the **single, consolidated how-to** for people deploying, administering or using ClamAV Web UI. It covers all available browser pages and fields, deployment alternatives, environment variables and persisted settings, authentication, database and scan modes, native ClamdTop, the *separate* REST bridge, machine APIs, CLI, MCP, monitoring, upgrade and troubleshooting. Where the source explicitly leaves a feature unsupported, the limitation is documented rather than presented as an option.
 
-> **Image provenance:** The current source includes Spring Boot 4.2.0, PostgreSQL JDBC 42.7.15, the non-root runtime, opt-in reverse-proxy HTTPS recognition and webhook resilience. Updating this repository does not publish a Docker Hub image. Verify the image digest before assuming the example `v2` tag includes these changes, or build the current source normally with `docker build --pull -t clamav-web-client:2.1.1-local .`.
+> **Image provenance:** The current source includes Spring Boot 4.2.1, PostgreSQL JDBC 42.7.15, the non-root runtime, opt-in reverse-proxy HTTPS recognition and webhook resilience. Updating this repository does not publish a Docker Hub image. Verify the image digest before assuming the example `v2` tag includes these changes, or build the current source normally with `docker build --pull -t clamav-web-client:2.1.1-local .`.
 
 **What changed in 2.1.1.** The Web UI still runs on Java 21. The ClamAV client 2.3.0 integration keeps time limits for TCP and Unix sockets and rejects malformed or incomplete scan replies. Check any OIDC provider's issuer and subject before rollout using the [OIDC compatibility guide](#doc-docs-oidc-configuration-compatibility). The root Compose file pins the scanner to ClamAV 1.5.5 unless `CLAMAV_BASE_IMAGE` overrides it. The native `clamdtop` monitor in the Web UI image is a separate component.
 
@@ -651,10 +651,8 @@ services:
       CLAMAV_IDENTITY_LDAP_GROUPS_VIEWER: "ClamAV Viewers"
       CLAMAV_IDENTITY_LDAP_GROUPS_OPERATOR: "ClamAV Operators"
       CLAMAV_IDENTITY_LDAP_GROUPS_ADMIN: "ClamAV Administrators"
-      JAVA_TOOL_OPTIONS: >-
-        -Djavax.net.ssl.trustStore=/app/trust/ldap-truststore.p12
-        -Djavax.net.ssl.trustStorePassword=changeit
-        -Djavax.net.ssl.trustStoreType=PKCS12
+      CLAMAV_TRUSTSTORE_PATH: "/app/trust/ldap-truststore.p12"
+      CLAMAV_TRUSTSTORE_TYPE: "PKCS12"
     secrets:
       - clamav_ldap_bind
     volumes:
@@ -664,7 +662,7 @@ secrets:
     file: ./secrets/ldap-bind-password.txt
 ```
 
-This illustrates **Compose secret mounting** for the application's explicit LDAP `*_PASSWORD_FILE` reader. Prepare `./secrets/ldap-bind-password.txt` privately and include it in backups but not Git. The `changeit` truststore example password is for a certificate truststore, not an LDAP credential; replace as required. If using Active Directory, adapt search filter, group membership and referrals. **Never set both an inline manager password and `MANAGER_PASSWORD_FILE`**. Compatibility environment names `SECURITY_LDAP_*` also exist, but prefer `CLAMAV_IDENTITY_LDAP_*` (higher bootstrap precedence). If your environment already sets `JAVA_TOOL_OPTIONS`, merge the existing flags instead of overwriting them.
+This illustrates **Compose secret mounting** for the application's explicit LDAP `*_PASSWORD_FILE` reader. Prepare `./secrets/ldap-bind-password.txt` privately and include it in backups but not Git. Set the private truststore password in Configuration Center before enabling LDAP and restart to apply it. The truststore password and the LDAP bind credential serve different purposes. If using Active Directory, adapt search filter, group membership and referrals. **Never set both an inline manager password and `MANAGER_PASSWORD_FILE`**. Compatibility environment names `SECURITY_LDAP_*` also exist, but prefer `CLAMAV_IDENTITY_LDAP_*` (higher bootstrap precedence). Keep credentials out of JVM flags. For compatibility the container entrypoint moves the legacy JSSE truststore password from `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `_JAVA_OPTIONS` to `CLAMAV_TRUSTSTORE_PASSWORD` before Java starts. It rejects ambiguous, multiline or conflicting password options. This does not scrub Docker metadata or old logs. Running the JAR directly bypasses the entrypoint.
 
 ##### 15.2 OIDC / Authentik / Keycloak — every UI field
 
@@ -1184,6 +1182,8 @@ You need corresponding API scopes (`health:read`, `endpoints:read`, `scan:upload
 | `3` | Malware-positive scan verdict |
 | `4` | Wait timeout |
 | `130` | Locally interrupted operation |
+
+A failed multi-file `scan upload --wait --json` writes one partial response to stdout with `jobIds`, completed `jobs` and `unresolvedJobIds`. The process returns a nonzero exit code and writes the diagnostic to stderr. Check unresolved jobs individually.
 
 Interrupting a wait does **not** retract an already accepted server job. Default saved client config contains sensitive credentials; protect the file (POSIX mode `0600`) and use environment/secret managers in CI. The CLI can also authenticate with local Basic credentials but the official client handles the necessary CSRF flow.
 
@@ -3573,8 +3573,7 @@ without attempting the operator endpoint.
 Requests do not overlap, have a 10-second browser deadline, pause when hidden
 and stop when leaving the page. Temporary failures retain the last result and
 retry. Authentication failures pause updates. Changes preserve table scroll
-and focused job links. Job/administration pages are excluded from the tab cache,
-including deployments under a servlet context prefix.
+and focused job links. Each tab fetches the latest authorized view when opened. Only the most recent navigation can replace the visible page.
 
 The list endpoint retains operator authorization, bounded history, HTML escaping
 and `Cache-Control: no-store`. No scan worker waits on the browser refresh.
@@ -6780,7 +6779,7 @@ The MCP client launches this command and owns stdin/stdout. Only MCP JSON-RPC
 messages go to stdout. Startup and command errors go to stderr. Environment
 authentication uses `CLAMAV_API_TOKEN` (alias `CLAMAV_API_KEY`) or
 `CLAMAV_USERNAME` plus `CLAMAV_PASSWORD`. Use `--server`, `--config`, `--ca-file`
-and `--endpoint` exactly as for other CLI commands. HTTPS upstream certificate
+and `--endpoint` exactly as for other CLI commands. Saved credentials are bound to their configured server. If you change servers, sign in again or provide explicit credentials. HTTPS upstream certificate
 verification, redirect refusal and Basic-auth CSRF sessions remain enabled.
 
 Example for a client accepting the `mcpServers` format, such as Claude Desktop
@@ -6896,14 +6895,15 @@ It continues to omit server paths, raw detection JSON and raw exception text.
 | `PENDING` | The job has not finished and no quarantine location is recorded |
 | `RECORDED` | A successful quarantine operation recorded a location; this is not a current disk-presence check |
 | `FAILED` | A quarantine error was recorded; the infected verdict remains `VIRUS_FOUND` |
+| `INCOMPLETE` | The report was truncated. Some infected files may still need manual quarantine. |
 | `NOT_RECORDED` | A finished infected upload has no recorded quarantine operation, for example when quarantine is disabled |
 | `NOT_APPLICABLE` | A finished clean job has nothing to quarantine |
 | `UNKNOWN` | No reliable per-job evidence, including older PATH/WATCH detections that can quarantine files without recording their locations |
 
 `error` contains fixed `code`/`message` values for verdict `ERROR` or a recorded
-quarantine failure alongside verdict `VIRUS_FOUND`.
+quarantine failure or truncated report alongside verdict `VIRUS_FOUND`.
 Codes are `POLICY_REJECTED`, `NO_ELIGIBLE_FILES`, `CONFIGURATION_UNAVAILABLE`,
-`LIMIT_EXCEEDED`, `QUARANTINE_FAILED`, or the fallback `SCAN_FAILED`. An administrator can use the job
+`LIMIT_EXCEEDED`, `QUARANTINE_FAILED`, `DETECTION_REPORT_TRUNCATED`, or the fallback `SCAN_FAILED`. An administrator can use the job
 ID to investigate private diagnostic details in server logs. The bridge does not
 make historical quarantine state more certain than the server record allows.
 
@@ -6912,8 +6912,7 @@ In 2.1.1, `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` can return the
 clients that validate these fields against the closed enums from earlier
 OpenAPI documents.
 
-An error object alongside `VIRUS_FOUND` reports incomplete quarantine, not a
-replacement scan verdict. CLI/MCP consumers must continue treating the malware
+A `VIRUS_FOUND` verdict remains positive even if the report is incomplete or quarantine failed. CLI/MCP consumers must continue treating the malware
 detection as positive. See [upload and quarantine behavior](#doc-docs-upload-filenames).
 
 The health DTO adds `signatureDatabaseTimestamp`, an RFC 3339 UTC timestamp
@@ -7066,7 +7065,8 @@ The API's `/stats` contains application job statistics, not daemon threads, RAM 
 - Job filters: status, sync/async mode, infected/clean, exact request ID, creation-time range. Date inputs use your browser timezone; daily report buckets use UTC.
 - Generate analytics and CSV/JSON exports use the **applied** filters and **terminal** jobs only. Select completed/failed or all statuses for history reports; queued/running filters produce no terminal results.
 - Lifetime dashboard totals come from `/stats`. Reports use `/history` and can only describe retained jobs, governed by API `APP_HISTORY_LIMIT` and `APP_HISTORY_DAYS`.
-- Reports show included and matching retained job counts. The default cap is 5,000 jobs with a bounded collection time; partial reports are explicitly labelled. Narrow the date range to collect fewer records. JSON includes coverage metadata; CSV exposes it through response headers and a GUI download message.
+- The report uses the same cached history response as the jobs table. The default local cap is 5,000 jobs. An external scanner may return fewer records in a page. Filters apply to that snapshot. A partial report means the upstream service advertised more rows or the local cap was reached with additional matches. Use the scanner’s own paginated history to retrieve omitted rows.
+- The GUI requests file-level reports from `/rest-monitor/export?detail=files` with `format=json` or `format=csv`. Omitting `detail` keeps the job-level export schema. JSON includes `included_jobs`, `matching_retained_jobs` and `truncated`. CSV carries the same information in the `X-Report-Included-Jobs`, `X-Report-Matching-Retained-Jobs` and `X-Report-Truncated` headers. The matching total is unknown when the scanner does not provide enough information. The original job-level `/rest-monitor/analytics` and `/rest-monitor/export` endpoints remain available.
 - CSV has one row per file, including signatures and errors; spreadsheet formula prefixes are neutralized.
 - Reports are live snapshots, not a durable audit archive. Retention changes and jobs finishing during collection can change coverage. Save exports if you need longer history.
 - Failed jobs may contain successful or infected file results from before the failure. Reports count those files without treating the overall job as completed/clean.
@@ -8029,7 +8029,7 @@ Included `Issue35MetricCardinalityTest` feeds **10,000 distinct signatures** and
 - [Issue #37 — minimal Web UI runtime, liveness and dependency hygiene](#doc-docs-issue37-container-maintenance)
 - [Issue #45: supply-chain and CI controls](#doc-docs-security-issue45-supply-chain)
 - [Vendored browser libraries (issue #45)](#doc-src-main-resources-static-js-vendored)
-- [CVE-2026-107891 — Alpine 3.24 musl VEX handling](#doc-docs-vex-cve-2026-107891)
+- [CVE-2026-107891 — Alpine 3.25 musl fix](#doc-docs-vex-cve-2026-107891)
 - [Issue #46 — service-layer maintenance and transaction parity](#doc-docs-maintenance-issue46-service-layer-cleanup)
 - [Issue #48 — One always-reporting GitHub CI required check](#doc-docs-issue48-ci-required-gate)
 - [Issue #49 — verified, tag-triggered GitHub releases](#doc-docs-issue49-verified-release-pipeline)
@@ -8252,8 +8252,7 @@ and that Docker Scout reports VEX statements from the registry for the published
 the VEX product must still name the exact immutable digest. Announce changes from [CHANGELOG](#doc-changelog) and generated GitHub
 notes. Document upgrade migrations and backup/restore paths. A published release
 is **not** a Docker Hub push and does **not** restart any production container.
-If the same release is published separately to Docker Hub, authenticate to that
-registry and run:
+For a matching two-platform Docker Hub release, install Trivy, authenticate to the registry and run the following commands.
 
 ```bash
 bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:2.1.1 2.1.1
@@ -8423,10 +8422,10 @@ This change follows the #36 full-source archive; does not modify scan mode, the 
 #### What changed, and why
 
 - A dedicated build stage compiles upstream `clamdtop` against the packaged libxml2 ABI. The final image carries the ClamAV GPL notice. The runtime installs `clamav-libs`, curses and terminfo, the `util-linux-misc` PTY helper, and `curl`. ClamD and freshclam stay in the separate scanner service. Build and smoke checks start `clamdtop` to verify dynamic linkage.
-- The Maven stage uses Ubuntu Noble and the Java 21 runtime uses Alpine 3.24. Both bases are pinned to multi-platform digests for AMD64 and ARM64. Dependabot proposes digest updates for review.
+- The Maven stage uses Ubuntu Noble and the pinned Java 21 Temurin base starts on Alpine 3.24. After installing the custom signed APKs, the build upgrades the entire runtime to Alpine 3.25 using the two stable repositories. Both bases are pinned to multi-platform digests for AMD64 and ARM64. Dependabot proposes digest updates for review.
 - Until Alpine 3.24 packages the `CVE-2026-119602` fix, the build compiles the upstream `libmspack` 0.12alpha release, runs its tests, and installs it as a signed APK. Alpine's build tool tries the FreeBSD ports cache before the publisher unless a local mirror is configured. Both downloads must match the pinned upstream SHA-256. The runtime smoke test checks the installed version and starts ClamdTop. [Upstream source and release](https://www.cabextract.org.uk/libmspack/) · [Release announcement](https://seclists.org/oss-sec/2026/q4/686)
 - Fontconfig uses its libxml2 backend in the signed runtime APK. This preserves Java font discovery and removes Expat from the image while `CVE-2025-66382` is open. The build and smoke test check for Expat, and the smoke test resolves the installed DejaVu Sans font. [Upstream CVE tracker](https://github.com/libexpat/libexpat/issues/1076)
-- The native build and runtime use signed OpenSSL packages from Alpine 3.24, with a minimum version of 3.5.10-r0. The Docker build and the container smoke test check the installed versions of OpenSSL, libssl3 and libcrypto3. LLVM uses Alpine’s older libxml2 ABI while compiling ClamdTop. The runtime ships the ABI 16 package from libxml2 2.15.4. The build checks the installed OpenSSL, musl and libxml2 versions and verifies that the old Expat and libxml2 shared libraries are absent. The release image copies the updated root filesystem with Alpine’s installed-package database. BusyBox supplies the shell utilities. [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes/) · [Alpine 3.24 package](https://github.com/alpinelinux/aports/blob/3.24-stable/main/openssl/APKBUILD)
+- The native build and runtime use signed OpenSSL packages from their respective stable Alpine branches, with a minimum version of 3.5.10-r0. The Docker build and the container smoke test check the installed versions of OpenSSL, libssl3 and libcrypto3. LLVM uses Alpine’s older libxml2 ABI while compiling ClamdTop. The runtime ships the ABI 16 package from libxml2 2.15.4. The build checks the installed OpenSSL, musl and libxml2 versions and verifies that the old Expat and libxml2 shared libraries are absent. The release image copies the updated root filesystem with Alpine’s installed-package database. BusyBox supplies the shell utilities. [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes/) · [Alpine 3.24 package](https://github.com/alpinelinux/aports/blob/3.24-stable/main/openssl/APKBUILD)
 - Executable JAR drops unused H2 web console and mail starter. File-backed H2 **remains supported**. Historical `/h2` CSRF exemption and `X-Frame-Options: SAMEORIGIN` exception are removed; frame handling returns to DENY.
 - H2/PostgreSQL/MySQL/MariaDB JDBC and Flyway remain bundled deliberately; all are documented working deployment modes. Removing them by default would break deployments switching database engines without recompilation. Do not omit these silently.
 - Maven now targets Java 21, matching the Docker runtime. Running the standalone JAR on Java 17 is no longer supported.
@@ -8535,112 +8534,35 @@ Java builder/runtime images and the ClamAV scanner are pinned in `Dockerfile`, `
 
 <a id="doc-docs-vex-cve-2026-107891"></a>
 <!-- BEGIN: docs/VEX_CVE_2026_107891.md -->
-### CVE-2026-107891 — Alpine 3.24 musl VEX handling
+### CVE-2026-107891 — Alpine 3.25 musl fix
 
-#### Decision
+Alpine 3.25 records the musl fix in 1.2.6-r6. This image requires at least
+1.2.6-r7 for musl and musl-utils, 1.38.0-r13 for BusyBox, busybox-binsh and
+ssl_client, and 8.24.0-r0 for curl and libcurl. These revisions cover the
+19 Alpine findings reported on the v2.1.1b1 Web UI. The signed runtime
+repositories move together to Alpine 3.25. The final image retains the
+installed package inventory for scanners.
 
-The runtime remains on Alpine 3.24 `musl 1.2.6-r3`. Alpine's security tracker
-marks that branch/package revision fixed for CVE-2026-107891, while Docker
-Scout can report `1.2.6-r6` as the fixed revision by comparing against a
-different Alpine package branch. The release therefore records the branch
-backport as a narrowly scoped OpenVEX `not_affected` assessment rather than
-installing edge libc packages into the stable Alpine 3.24 runtime.
-
-Evidence:
-
-- Alpine security tracker: https://security.alpinelinux.org/vuln/CVE-2026-107891
-- Docker VEX guide: https://docs.docker.com/scout/how-tos/create-exceptions-vex/
-- Docker Scout VEX tutorial: https://docs.docker.com/learn/content/document-vulnerabilities-that-dont-affect-your-app/
-
-#### Release implementation
-
-`scripts/vex_release.py` generates the document after the pushed image digest is
-known. It fails closed unless all of the following remain true:
-
-- vulnerability: `CVE-2026-107891`
-- status: `not_affected`
-- justification: `inline_mitigations_already_exist`
-- subcomponents (matching Docker Scout 1.29+ Alpine package identities):
-  - `pkg:apk/alpine/musl@1.2.6-r3?arch=x86_64&os_name=alpine&os_version=3.24`
-  - `pkg:apk/alpine/musl@1.2.6-r3?arch=aarch64&os_name=alpine&os_version=3.24`
-- product: the exact image digest as a Docker PURL
-- advisory: Alpine's CVE-2026-107891 tracker entry
-
-Docker Scout requires the image digest as the `pkg:docker` version for an image
-whose SBOM comes from an attestation. A tag-only product can load successfully
-without matching the image, leaving the finding visible, so the generator never
-uses the release tag as the VEX product version.
-
-`.github/workflows/release.yml` then attaches the validated document through the
-existing GHCR staging tag with the SHA-pinned `docker/scout-action`, explicitly
-using OCI referrers and the `kosztyk` Scout organization. The OpenVEX product
-itself remains bound to the exact immutable digest and uses predicate type
-`https://openvex.dev/ns/v0.2.0`. A second Scout step verifies that the publisher
-author `https://github.com/Kosztyk/clamv-webui` is explicitly trusted and that
-`not_affected` findings are filtered before the release proceeds. The release
-artifact inventory also includes `CVE-2026-107891.vex.json`, and
-`scripts/release-assets.py` revalidates its image digest and package scope when
-assembling and approving a release.
-
-#### Docker Hub
-
-The project's verified release workflow intentionally publishes GHCR, not
-Docker Hub. VEX attestations are bound to the image in the target registry and
-do not automatically appear on a separately published Docker Hub repository.
-After pushing the corresponding Docker Hub image, authenticate to Docker Hub
-and Docker Scout and run:
+See the [Alpine 3.25 security database](https://secdb.alpinelinux.org/v3.25/main.json).
+The Dockerfile and the smoke test check installed versions. Scan the actual
+artifact again after every rebuild.
 
 ```bash
-bash scripts/attach-release-vex.sh \
-  docker.io/kosztyk/clamav-web-client:2.1.1 \
-  2.1.1
+docker scout cves local://kosztyk/clamav-web-client:v2.1.1b2
 ```
 
-The helper resolves the current immutable digest first, refuses unexpected
-repositories, generates a fresh digest-scoped VEX document, validates it, and
-then attaches through Docker Scout's normal attestation backend with
-`docker scout attestation add --org kosztyk`. For Docker Hub the helper normalizes
-`docker.io/kosztyk/...` to the short `kosztyk/...` reference before attaching; this
-avoids the older full-reference `:latest` resolution problem while keeping the VEX
-discoverable by `docker scout cves` and `docker scout attestation list`. It does not
-push or modify image layers.
+The beta image needs no exception. The multi-platform release workflow
+records a digest-scoped OpenVEX statement with status `fixed`. It reads
+the exact Alpine 3.25 musl versions from the two Trivy CycloneDX SBOMs,
+checks both architectures and rejects missing or stale evidence. A move
+beyond musl 1.2.6 requires review of that evidence rule. The package checks
+allow newer security revisions.
 
-Docker Scout intentionally trusts only Docker-authored VEX by default
-(`--vex-author` defaults to `<.*@docker.com>`). A plain third-party scan can
-therefore show this publisher-authored VEX in the output while still counting
-the CVE. To apply the assessment, explicitly trust this repository's VEX author
-and filter `not_affected` statements:
+For separately published multi-platform Docker Hub releases,
+`scripts/attach-release-vex.sh` uses Trivy and Docker Scout to verify both
+architectures before attaching the record. Use a standard Scout scan without
+exceptions to verify a local single-platform candidate.
 
-```bash
-docker scout attest list \
-  registry://docker.io/kosztyk/clamav-web-client:2.1.1
-
-docker scout cves \
-  --org kosztyk \
-  --vex-author 'https://github.com/Kosztyk/clamv-webui' \
-  --only-vex-affected \
-  registry://docker.io/kosztyk/clamav-web-client:2.1.1
-```
-
-With that publisher trust decision, the scan should report that VEX statements
-were obtained from an attestation and CVE-2026-107891 should be filtered from
-the High count. This trust requirement is a Docker Scout safety feature; the
-project must not spoof a Docker-owned author merely to change default output.
-If the image digest changes, generate and attach a new statement; do not reuse
-the old document.
-
-#### Reassessment triggers
-
-Reassess and regenerate the VEX statement whenever any of these changes:
-
-- Alpine branch or base image
-- installed musl version
-- image digest
-- Alpine's CVE disposition
-- Docker Scout's advisory mapping or VEX matching behavior
-
-The VEX is an auditable exception for a distribution backport, not a blanket
-waiver for future images.
 <!-- END: docs/VEX_CVE_2026_107891.md -->
 
 <a id="doc-docs-maintenance-issue46-service-layer-cleanup"></a>
@@ -8911,7 +8833,7 @@ Only the six explicitly listed Maven resources are filtered. The delimiter is `@
 
 #### Release procedure
 
-The root `<project><version>` is `2.1.1`. For a future release, change this element and leave the Spring Boot parent version independent. Review versioned release examples and package defaults, then run the checks below.
+The root `<project><version>` is `2.1.1-beta.4`. For a future release, change this element and leave the Spring Boot parent version independent. Review versioned release examples and package defaults, then run the checks below.
 
 ```bash
 python3 scripts/check-versions.py
@@ -9081,24 +9003,13 @@ actual tag pull, cosign verification and published-digest smoke test succeed.
 
 #### CVE-2026-107891 OpenVEX evidence
 
-The release job generates `artifacts/image/CVE-2026-107891.vex.json` only after
-the immutable multi-architecture image digest exists. The product identifier is
-digest-scoped (`pkg:docker/...@sha256:...`) and the sole subcomponent is exactly
-qualified Alpine 3.24 `musl 1.2.6-r3` package PURLs for both `x86_64` and `aarch64`. The statement is `not_affected` with
-`inline_mitigations_already_exist`, documenting Alpine 3.24's backported fix.
-
-The workflow validates the document locally and then uses the SHA-pinned Docker
-Scout action to attach it through the existing staging tag via OCI referrers
-(`organization: kosztyk`, `referrer: true`) while the VEX product remains bound
-to the exact pushed digest, with predicate type `https://openvex.dev/ns/v0.2.0`.
-A follow-up Scout CVE check explicitly trusts the publisher VEX author and filters
-`not_affected` findings. A failure to generate, validate, attach, or apply the VEX
-statement blocks the image release. The same JSON is carried
-into the signed-image artifact and the checksummed GitHub release assets.
-
-For a separately published Docker Hub copy, the GHCR attestation does not move
-across registries. Run `scripts/attach-release-vex.sh` against the Docker Hub
-reference after that image is pushed. See [CVE-2026-107891 — Alpine 3.24 musl VEX handling](#doc-docs-vex-cve-2026-107891).
+After scanning the published multi-architecture digest, the workflow uses
+the two CycloneDX SBOMs to generate `artifacts/image/CVE-2026-107891.vex.json`.
+Both the packaging and approval checks verify the package identities against
+the SBOMs and the product against the image digest. The statement records a
+fixed package and carries no vulnerability exemption. The existing Scout,
+signing and digest verification steps still run before promotion.
+See [CVE-2026-107891 — Alpine 3.25 musl fix](#doc-docs-vex-cve-2026-107891).
 <!-- END: docs/ISSUE51_SIGNED_GHCR_RELEASE.md -->
 
 <a id="doc-docs-issue52-security-scanning-gates"></a>
@@ -9622,7 +9533,11 @@ The entries below describe released source when a dated version heading is prese
 
 #### [Unreleased]
 
-##### Build
+<a id="doc-docs-releases-v2-1-1-beta-4"></a>
+
+##### ClamAV Web UI v2.1.1b4
+
+- v2.1.1b4 uses Spring Boot 4.2.1 and retains the b3 fixes. The application version is `2.1.1-beta.4`. No new database migration or Compose change is required.
 
 - The Docker builder now uses Maven 3.10.2 and Temurin JDK 25 LTS. The application still targets Java 21 and uses the same Java 21 runtime image.
 - The standalone and shared-path Compose examples now use the same refreshed ClamAV 1.5.5 image as `Dockerfile.clamd`. If you set `CLAMAV_BASE_IMAGE` in `.env`, update it to match `.env.example` to use the new image.
@@ -10904,7 +10819,7 @@ This is a source-preserving maintenance update to the Phase 3.1 application. It 
 - Missing LDAP fields are listed explicitly. If `Enable LDAP login` is checked, an LDAPS or StartTLS URL, manager DN, base DN, user search filter, group search base, at least one explicit role group and a configured bind secret are required. Activation still requires a successful connection/TLS check. **To save a partially completed configuration, keep the provider disabled, then configure certificates, test, and enable it.**
 - Saving a new secret requires HTTPS. When terminating TLS at a reverse proxy, configure `native` forwarding and allowlist the proxy addresses so Spring sees the public HTTPS scheme. Password inputs are write-only. [Proxy TLS configuration](#doc-docs-reverse-proxy-tls)
 - Without JavaScript, the original redirects still function and retain non-secret draft fields after Test or validation failure. Secrets are never placed in flash messages or HTML.
-- The PJAX navigation cache does not store the Authentication page, preventing a stale provider state from being shown after Save.
+- Tab navigation fetches the current Authentication page after Save.
 - Sidebar grows with the full menu and page. Footer sits at the bottom of the main column on short pages, follows the content on long pages, and is included on login and error pages. App version remains **2.0.0**.
 
 #### How to verify

@@ -135,6 +135,15 @@ public class UploadStorageService {
 
   /** Called after the scan's streams are closed and its terminal result has been persisted. */
   public void cleanupFinished(String id) {
+    cleanupFinished(id, false);
+  }
+
+  /** Recovery can run long after the worker exited. Never remove an unverified replacement. */
+  public void cleanupRecovered(String id) {
+    cleanupFinished(id, true);
+  }
+
+  private void cleanupFinished(String id, boolean recovered) {
     try {
       ScanJob job = jobs.findById(id).orElse(null);
       if (job == null
@@ -143,10 +152,31 @@ public class UploadStorageService {
       if (job.getVerdict() != ScanVerdict.VIRUS_FOUND
           && (job.getVerdict() != ScanVerdict.OK || !settings.deleteCleanUploads())) return;
       Path file = owned(job.getStoredPath(), job.getId());
-      if (file != null) delete(file);
+      if (file != null
+          && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+          && safeToRemove(job, file, recovered)) delete(file);
     } catch (Exception ex) {
       log.warn("Upload cleanup deferred for job {} ({})", id, ex.getClass().getSimpleName());
     }
+  }
+
+  private static boolean safeToRemove(ScanJob job, Path file, boolean recovered)
+      throws IOException {
+    if (job.getQuarantinePath() != null
+        && !job.getQuarantinePath().isBlank()
+        && file.equals(Path.of(job.getQuarantinePath()).toAbsolutePath().normalize())) return false;
+    // Normal completion can remove a legacy upload. During recovery, require the original
+    // ingestion digest. Whenever available, guard infected uploads even in the retention sweep.
+    if (!recovered && (job.getVerdict() != ScanVerdict.VIRUS_FOUND || job.getSha256() == null))
+      return true;
+    if (job.getSizeBytes() == null
+        || job.getSha256() == null
+        || !QuarantineFileIdentity.matches(
+            file, new QuarantineFileIdentity.Evidence(job.getSizeBytes(), job.getSha256()))) {
+      log.warn("Refused to delete an upload without matching content evidence");
+      return false;
+    }
+    return true;
   }
 
   /** Safe to call for history retention: unknown or still-present artifacts keep their job row. */
@@ -203,11 +233,8 @@ public class UploadStorageService {
             if (owned(job.getStoredPath(), job.getId()) == null
                 || !file.equals(Path.of(job.getStoredPath()).toAbsolutePath().normalize()))
               continue;
-            if (job.getQuarantinePath() != null
-                && !job.getQuarantinePath().isBlank()
-                && file.equals(Path.of(job.getQuarantinePath()).toAbsolutePath().normalize()))
-              continue;
             if (job.getFinishedAt() != null && !job.getFinishedAt().isBefore(cutoff)) continue;
+            if (!safeToRemove(job, file, false)) continue;
           }
           synchronized (inFlight) {
             if (!inFlight.contains(file) && delete(file)) removed++;

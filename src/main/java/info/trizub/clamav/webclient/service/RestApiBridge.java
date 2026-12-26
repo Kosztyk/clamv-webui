@@ -208,6 +208,7 @@ public class RestApiBridge {
     try {
       // The response stream is bounded before JSON parsing and closed even on failure.
       // BodyHandlers.ofString/ofByteArray may buffer unbounded upstream responses.
+      long started = System.nanoTime();
       HttpResponse<InputStream> response =
           client.send(request, HttpResponse.BodyHandlers.ofInputStream());
       int status = response.statusCode();
@@ -224,7 +225,11 @@ public class RestApiBridge {
           throw new ResponseStatusException(
               HttpStatus.BAD_GATEWAY, "External REST API response exceeds 10 MiB limit");
         }
-        byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
+        byte[] bytes =
+            RestResponseDeadline.read(
+                started,
+                request.timeout().orElseThrow(),
+                () -> body.readNBytes(MAX_RESPONSE_BYTES + 1));
         if (bytes.length > MAX_RESPONSE_BYTES) {
           throw new ResponseStatusException(
               HttpStatus.BAD_GATEWAY, "External REST API response exceeds 10 MiB limit");
@@ -238,8 +243,9 @@ public class RestApiBridge {
               HttpStatus.BAD_GATEWAY, "External REST API returned invalid JSON");
         }
       }
-    } catch (ResponseStatusException e) {
-      throw e;
+    } catch (java.net.http.HttpTimeoutException e) {
+      throw new ResponseStatusException(
+          HttpStatus.GATEWAY_TIMEOUT, "External REST API request timed out", e);
     } catch (IOException e) {
       throw new ResponseStatusException(
           HttpStatus.BAD_GATEWAY, "Cannot read the configured external REST API response");

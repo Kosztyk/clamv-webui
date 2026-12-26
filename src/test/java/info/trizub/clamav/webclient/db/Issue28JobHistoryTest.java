@@ -139,9 +139,14 @@ class Issue28JobHistoryTest {
   @Test
   void interruptedJobsAreResetInBulkAndOnlyFirstHundredIdsAreLoaded() {
     var now = Instant.parse("2026-11-12T12:00:00Z");
+    var interrupted = job("running", ScanJobStatus.RUNNING, now, null);
+    interrupted.setFoundVirusesJson(null);
+    var staged = job("staged", ScanJobStatus.RUNNING, now, null);
+    staged.setFoundVirusesJson("{\"file\":[\"Simulated.Detection\"]}");
     repository.saveAllAndFlush(
         List.of(
-            job("running", ScanJobStatus.RUNNING, now, null),
+            interrupted,
+            staged,
             job("queued", ScanJobStatus.QUEUED, now.minusSeconds(10), null),
             job("done", ScanJobStatus.FINISHED, now.minusSeconds(20), null)));
     ScanJobSqlInspector.reset();
@@ -151,6 +156,8 @@ class Issue28JobHistoryTest {
         .containsExactly("queued");
     assertThat(repository.findById("running").orElseThrow().getStatus())
         .isEqualTo(ScanJobStatus.QUEUED);
+    assertThat(repository.findById("staged").orElseThrow().getStatus())
+        .isEqualTo(ScanJobStatus.RUNNING);
     assertThat(repository.findById("done").orElseThrow().getStatus())
         .isEqualTo(ScanJobStatus.FINISHED);
     var sql = String.join("\n", ScanJobSqlInspector.queries());

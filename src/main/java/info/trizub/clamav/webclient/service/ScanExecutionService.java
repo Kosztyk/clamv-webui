@@ -333,7 +333,8 @@ public class ScanExecutionService implements SmartLifecycle {
       for (Runnable pending : pool.getQueue().toArray(new Runnable[0])) {
         if (pool.remove(pending) && pending instanceof Future<?> future) future.cancel(false);
       }
-      locallyQueued.clear();
+      // Keep worker ownership visible to a reconciliation pass already in progress.
+      // Each running task releases its own ID. init() resets discarded queue entries.
     }
     log.info(
         "Stopping scan executor: {} pending tasks left durable for restart, {} active workers",
@@ -349,11 +350,13 @@ public class ScanExecutionService implements SmartLifecycle {
       cancelling = true;
       int interrupted = pool.shutdownNow().size();
       log.warn(
-          "Scan shutdown grace expired; interrupted active workers; {} pending tasks remain durable",
+          "Scan shutdown grace expired; interrupted active workers; {} pending tasks remain"
+              + " durable",
           interrupted);
       if (!pool.awaitTermination(shutdownForceSeconds, TimeUnit.SECONDS))
         log.warn(
-            "Scan workers did not stop after forced cancellation; JVM may exit while clamd I/O is blocked. RUNNING jobs will be recovered on restart");
+            "Scan workers did not stop after forced cancellation; JVM may exit while clamd I/O is"
+                + " blocked. RUNNING jobs will be recovered on restart");
     } catch (InterruptedException ex) {
       cancelling = true;
       pool.shutdownNow();
@@ -379,7 +382,7 @@ public class ScanExecutionService implements SmartLifecycle {
 
   private void runJob(String jobId) {
     // A confirmed positive result may NEVER be overwritten with ERROR because
-    // post-scan/quarantine/persistence work fails. Recovery uses its staged verdict.
+    // post-scan/quarantine/persistence work fails. Protect it before staging the report.
     boolean positiveVerdict = false;
     // Queued work popped concurrently with stop must stay QUEUED in the DB.
     if (stopping) return;
@@ -396,18 +399,33 @@ public class ScanExecutionService implements SmartLifecycle {
         job.getType(),
         job.getEndpoint() != null ? job.getEndpoint().getName() : "null");
 
+    // Never hold the submission/lifecycle lock across a database round trip. A failed
+    // or ambiguous claim must not let this worker finalize a job it may not own.
     try {
-      // A scan already running may finish during graceful shutdown, but a
-      // newly dequeued ID must not claim a database row after stop begins.
-      boolean claimed;
-      synchronized (dispatchLock) {
-        if (stopping) return;
-        claimed = markRunning(jobId);
-      }
-      if (!claimed) {
-        log.info("Job {} already claimed/completed; ignoring duplicate queue item", jobId);
+      if (stopping || !markRunning(jobId)) return;
+    } catch (RuntimeException ex) {
+      log.warn("Scan claim deferred until reconciliation");
+      return;
+    }
+    // A claim racing stop may already have committed. Leave RUNNING for startup and
+    // never begin scanner I/O if the application stopped while the claim was pending.
+    if (stopping) return;
+    if (artifactCoordinator != null) {
+      try {
+        if (artifactCoordinator.pendingDetection(jobId)) {
+          artifactCoordinator.recoverUnstagedDetection(jobId);
+          uploads.cleanupRecovered(jobId);
+          return;
+        }
+      } catch (IOException | RuntimeException ex) {
+        log.error("Cannot verify or recover a previous detection. Scan deferred");
         return;
       }
+    }
+
+    boolean recovering = false;
+    try {
+      checkCancellation();
       log.debug("Job {} atomically claimed RUNNING", jobId);
 
       if (job.getEndpoint() == null || !job.getEndpoint().isEnabled())
@@ -433,11 +451,11 @@ public class ScanExecutionService implements SmartLifecycle {
             String message =
                 "Path-based upload scan failed for "
                     + stored
-                    + ". "
-                    + "Native clamdtop can show filenames only when clamd receives a SCAN/MULTISCAN path "
-                    + "and the clamd process can read that exact path. Configure a secure read-only "
-                    + "upload-only mount with matching file ownership, or enable INSTREAM fallback "
-                    + "to keep old INSTREAM behavior. Details: "
+                    + ". Native clamdtop can show filenames only when clamd receives a"
+                    + " SCAN/MULTISCAN path and the clamd process can read that exact path."
+                    + " Configure a secure read-only upload-only mount with matching file"
+                    + " ownership, or enable INSTREAM fallback to keep old INSTREAM behavior."
+                    + " Details: "
                     + pathScanError.getMessage();
 
             if (!settings.uploadPathScanFallbackToInstream()) {
@@ -477,12 +495,15 @@ public class ScanExecutionService implements SmartLifecycle {
             job.getType(),
             report.result(),
             null,
-            report.failureSummary(),
+            DetectionReportLimiter.joinWarnings(
+                report.failureSummary(),
+                report.detectionsTruncated() ? DetectionReportLimiter.WARNING : null),
             target,
             scanTargetWasDirectory);
         if (report.partial())
           log.warn(
-              "Directory job {} completed with {} unreadable or unscannable entries; {} successfully scanned",
+              "Directory job {} completed with {} unreadable or unscannable entries; {}"
+                  + " successfully scanned",
               jobId,
               report.failedFiles(),
               report.scannedFiles());
@@ -511,13 +532,17 @@ public class ScanExecutionService implements SmartLifecycle {
         return;
       }
       if (positiveVerdict) {
-        // Preserve RUNNING + staged positive evidence; startup reconciliation
-        // safely finishes this as VIRUS_FOUND instead of rescanning moved files.
-        log.error(
-            "Job {} has a positive ClamAV result but could not finalize; "
-                + "retaining staged verdict for restart recovery",
-            jobId,
-            e);
+        log.error("Positive scan {} could not finalize. Checking for committed evidence", jobId, e);
+        if (artifactCoordinator != null) {
+          try {
+            // A committed report is reserved for journal recovery. When the initial
+            // transaction rolled back, record a minimal verdict in a fresh transaction.
+            recovering = true;
+            artifactCoordinator.recoverUnstagedDetection(jobId);
+          } catch (RuntimeException failure) {
+            log.error("The positive verdict still requires recovery");
+          }
+        }
         return;
       }
       log.error("Job {} failed", jobId, e);
@@ -531,7 +556,10 @@ public class ScanExecutionService implements SmartLifecycle {
     } finally {
       // Cleanup consults the repository. Do not access Hikari once a forced
       // stop could outlive the Spring shutdown lifecycle.
-      if (!cancelling && !Thread.currentThread().isInterrupted()) uploads.cleanupFinished(jobId);
+      if (!cancelling && !Thread.currentThread().isInterrupted()) {
+        if (recovering) uploads.cleanupRecovered(jobId);
+        else uploads.cleanupFinished(jobId);
+      }
     }
   }
 
@@ -548,6 +576,8 @@ public class ScanExecutionService implements SmartLifecycle {
       String partialWarning,
       Path scanTarget,
       boolean scanTargetWasDirectory) {
+    if (artifactCoordinator != null && result instanceof ScanResult.VirusFound)
+      artifactCoordinator.protectDetection(jobId);
     checkCancellation();
     var limited = DetectionReportLimiter.limit(result, resultMapper);
     result = limited.result();
@@ -568,6 +598,7 @@ public class ScanExecutionService implements SmartLifecycle {
             partialWarning,
             type == ScanJobType.PATH || type == ScanJobType.WATCH ? scanTargetWasDirectory : null,
             quarantineRequested);
+        artifactCoordinator.detectionCommitted(jobId);
       }
       Path quarantinePath = null;
       String quarantineWarning = null;
@@ -636,12 +667,7 @@ public class ScanExecutionService implements SmartLifecycle {
         }
       }
 
-      String warning =
-          partialWarning == null
-              ? quarantineWarning
-              : quarantineWarning == null
-                  ? partialWarning
-                  : partialWarning + "\n" + quarantineWarning;
+      String warning = DetectionReportLimiter.joinWarnings(partialWarning, quarantineWarning);
       finishFound(jobId, found, quarantinePath, warning);
       log.debug("Job {} finished VIRUS_FOUND", jobId);
       notifyIfNeeded(jobId);

@@ -51,20 +51,20 @@ public class ApiTokenAdminPageController {
       if (!request.isSecure()) {
         flash.addFlashAttribute(
             "errorMsg",
-            "API tokens can only be issued over HTTPS. Configure a trusted TLS reverse proxy first.");
+            "API tokens can only be issued over HTTPS. Configure a trusted TLS reverse proxy"
+                + " first.");
         return "redirect:/admin/api-tokens";
       }
       if (expiresHours < 1 || expiresHours > 8760)
         throw new IllegalArgumentException("Expiry must be 1–8760 hours");
       Set<Long> ids = new HashSet<>();
       if (!endpointIds.isBlank())
-        for (String part : endpointIds.split(",")) ids.add(Long.valueOf(part.trim()));
+        for (String part : endpointIds.split(",", -1)) ids.add(Long.valueOf(part.trim()));
       Set<String> roots =
           pathRoots.isBlank()
               ? Set.of()
-              : Arrays.stream(pathRoots.split(","))
+              : Arrays.stream(pathRoots.split(",", -1))
                   .map(String::trim)
-                  .filter(x -> !x.isBlank())
                   .collect(Collectors.toSet());
       var created =
           credentials.issue(

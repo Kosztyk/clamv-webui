@@ -169,6 +169,9 @@ def main():
             check(app.api('start', {})[0] == 200, 'Application starts only after an explicit setup action')
             app.wait('/login')
             check((folder / 'data/clamav-web-client.mv.db').exists(), 'Spring starts with the GUI-selected H2 configuration')
+            startup_log = (folder / 'process.log').read_text(errors='replace')
+            check('<level> element is deprecated' not in startup_log,
+                  'Logback starts without the deprecated level element warning')
             app.login()
             status, live = app.admin('view')
             check(status == 200, 'Existing local administrator can open Configuration Center')
@@ -241,6 +244,24 @@ def main():
             status, view = app.admin('view')
             check(status == 200 and 'direct-http-administration-private-key' not in json.dumps(view),
                   'Direct HTTP configuration survives recreation and remains masked')
+        finally:
+            app.close()
+        # A bad bind mount must neither enable scanning with defaults nor lose directory access.
+        broken = folder / 'invalid-settings'
+        settings = broken / 'conf/clamav-web-client.properties'
+        settings.mkdir(parents=True)
+        original_mode = settings.stat().st_mode
+        app = Application(jar, broken, ('--spring.datasource.url=jdbc:h2:mem:settingscheck;MODE=PostgreSQL',
+                                        '--spring.datasource.username=sa', '--spring.datasource.password='))
+        try:
+            app.wait('/actuator/health/liveness', 503)
+            startup_log = (broken / 'process.log').read_text(errors='replace')
+            check('Cannot initialize conf/clamav-web-client.properties' in startup_log,
+                  'Startup identifies the inaccessible runtime settings file')
+            check(app.request('/setup/api/view', {})[0] == 401 and app.request('/login')[0] == 503,
+                  'Invalid settings leave only protected recovery available')
+            check(settings.is_dir() and settings.stat().st_mode == original_mode,
+                  'A directory mounted in place of the settings file is left untouched')
         finally:
             app.close()
         outage = folder / 'outage'

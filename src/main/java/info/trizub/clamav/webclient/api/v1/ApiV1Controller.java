@@ -7,11 +7,11 @@ import info.trizub.clamav.webclient.security.ApiV1Access;
 import info.trizub.clamav.webclient.security.TokenJobScope;
 import info.trizub.clamav.webclient.service.*;
 import info.trizub.clamav.webclient.service.ClamdClient;
+import info.trizub.clamav.webclient.util.ClamdDatabaseTimestamp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
@@ -157,22 +157,13 @@ public class ApiV1Controller {
       String[] version = (raw == null ? "" : raw).split("/", 3);
       String signatureTime = version.length > 2 ? version[2].trim() : null;
       Integer ageHours = null;
-      Instant databaseTimestamp = null;
+      Instant databaseTimestamp = ClamdDatabaseTimestamp.parse(signatureTime, databaseTimezone);
       String freshness = "UNKNOWN";
-      if (signatureTime != null && !signatureTime.isBlank()) {
-        try {
-          DateTimeFormatter format =
-              DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.US);
-          LocalDateTime stamp = LocalDateTime.parse(signatureTime, format);
-          Instant asInstant = stamp.atZone(databaseTimezone).toInstant();
-          databaseTimestamp = asInstant;
-          long age = Duration.between(asInstant, checked).toHours();
-          if (age >= 0 && age < 999999) {
-            ageHours = (int) age;
-            freshness = age > dbMaxAgeHours ? "STALE" : "FRESH";
-          }
-        } catch (Exception ignored) {
-          /* Report UNKNOWN, never guess freshness. */
+      if (databaseTimestamp != null) {
+        Duration age = Duration.between(databaseTimestamp, checked);
+        if (!age.isNegative() && age.toHours() < 999999) {
+          ageHours = (int) age.toHours();
+          freshness = age.compareTo(Duration.ofHours(dbMaxAgeHours)) > 0 ? "STALE" : "FRESH";
         }
       }
       return new ClamdHealth(
@@ -257,8 +248,8 @@ public class ApiV1Controller {
             || auth.getAuthorities().stream()
                 .anyMatch(
                     a ->
-                        a.getAuthority().equals("ROLE_OPERATOR")
-                            || a.getAuthority().equals("ROLE_ADMIN")));
+                        "ROLE_OPERATOR".equals(a.getAuthority())
+                            || "ROLE_ADMIN".equals(a.getAuthority())));
   }
 
   @org.springframework.transaction.annotation.Transactional(readOnly = true)
@@ -281,7 +272,7 @@ public class ApiV1Controller {
             predicates.add(cb.equal(root.get("endpoint").get("id"), endpointId));
           if (status != null) predicates.add(cb.equal(root.get("status"), status));
           if (verdict != null) predicates.add(cb.equal(root.get("verdict"), verdict));
-          if (!allowed.isEmpty()) predicates.add(root.get("endpoint").get("id").in(allowed));
+          // ScopedJobPages adds the token's endpoint and path restrictions together.
           return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
         };
     var pageable =

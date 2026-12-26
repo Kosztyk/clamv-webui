@@ -13,6 +13,12 @@ bridge=file('service/RestApiBridge.java')
 config=file('config/RestApiConfig.java')
 client=file('service/RestApiClient.java')
 controller=file('web/RestMonitorController.java')
+# Check the actual rejection branch. Other methods also check HTTP status.
+response_guard = re.search(
+    r'respond\(RestApiBridge\.ApiResponseresponse\)\{'
+    r'if\(response\.status\(\)>=HttpStatus\.BAD_REQUEST\.value\(\)\)\{([^{}]*)\}',
+    re.sub(r'\s+', '', controller),
+)
 engine=file('configuration/ConfigurationCatalog.java')
 tester=re.sub(r'\s+', '', file('configuration/ConfigurationConnectionTester.java'))
 catalog=json.loads((root/'src/main/resources/configuration-center/catalog.json').read_text())
@@ -42,8 +48,10 @@ checks={
 'bridge bounded stream body':'BodyHandlers.ofInputStream()' in bridge and 'MAX_RESPONSE_BYTES + 1' in bridge,
 'secondary client bounded stream body':'BodyHandlers.ofInputStream()' in client and 'readNBytes(MAX_RESPONSE_BYTES + 1)' in client,
 'secondary client rejects declared excess':'firstValueAsLong("Content-Length")' in client,
-'controller shields upstream bodies':all(
-    marker in re.sub(r'\s+', '', controller) for marker in ('response.status()>=400','safe.put("error"','safe.put("message"')),
+'controller shields upstream bodies':response_guard is not None and all(
+    marker in response_guard.group(1)
+    for marker in ('safe.put("error"', 'safe.put("message"', 'returnsecured(safe,response.status());')
+    ) and 'response.json()' not in response_guard.group(1),
 'controller strips upstream exception details':'boolean upstream = error.getStatusCode().is5xxServerError()' in controller,
 'failfast and response cap JUnit tests present':(tests/'service/Issue40RestSecurityTest.java').is_file(),
 'GUI regression JUnit tests present':(tests/'configuration/Issue40RestConfigurationCenterTest.java').is_file(),

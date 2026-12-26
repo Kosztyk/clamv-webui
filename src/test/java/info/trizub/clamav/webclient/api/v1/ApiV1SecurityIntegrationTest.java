@@ -10,6 +10,7 @@ import info.trizub.clamav.webclient.repo.ApiCredentialRepository;
 import info.trizub.clamav.webclient.service.ApiCredentialService;
 import info.trizub.clamav.webclient.service.EndpointService;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +19,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
     properties = {
@@ -33,6 +37,7 @@ class ApiV1SecurityIntegrationTest {
   @Autowired ApiCredentialService credentials;
   @Autowired ApiCredentialRepository repository;
   @Autowired EndpointService endpoints;
+  @Autowired PlatformTransactionManager transactions;
 
   private String token(Set<String> scopes, Set<Long> endpointIds, Set<String> roots) {
     return credentials
@@ -61,6 +66,25 @@ class ApiV1SecurityIntegrationTest {
     mvc.perform(
             get("/api/v1/health/ready").secure(true).header("Authorization", "Bearer " + secret))
         .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void delayedLastUseCannotRestoreARevokedToken() {
+    String secret = token(Set.of("health:read"), Set.of(), Set.of());
+    var independent = new TransactionTemplate(transactions);
+    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            tx -> {
+              var principal = credentials.authenticate(secret).orElseThrow();
+              // Commit the revocation after authentication but before its timestamp is flushed.
+              independent.executeWithoutResult(
+                  revocation -> assertThat(credentials.revoke(principal.id())).isTrue());
+            });
+    var stored = repository.findByTokenHash(ApiCredentialService.sha256(secret)).orElseThrow();
+    assertThat(stored.getLastUsedAt()).isNotNull();
+    assertThat(stored.getRevokedAt()).isNotNull();
+    assertThat(credentials.authenticate(secret)).isEmpty();
   }
 
   @Test
@@ -101,6 +125,42 @@ class ApiV1SecurityIntegrationTest {
     mvc.perform(get("/api/v1/endpoints").secure(true).header("Authorization", "Bearer " + read))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(id));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void nullGrantEntriesAreInvalidRequests() throws Exception {
+    for (String request :
+        List.of(
+            "{\"label\":\"cli\",\"scopes\":[null]}",
+            "{\"label\":\"cli\",\"scopes\":[\"jobs:read\"],\"endpointIds\":[null]}")) {
+      mvc.perform(
+              post("/api/v1/tokens")
+                  .secure(true)
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error").value("invalid_request"));
+    }
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void emptyListEntriesCannotSilentlyIssueUnrestrictedTokens() throws Exception {
+    long before = repository.count();
+    for (String field : List.of("endpointIds", "pathRoots")) {
+      mvc.perform(
+              post("/admin/api-tokens/create")
+                  .secure(true)
+                  .with(csrf())
+                  .param("label", "invalid restrictions")
+                  .param("scopes", "jobs:read")
+                  .param(field, ","))
+          .andExpect(redirectedUrl("/admin/api-tokens"))
+          .andExpect(flash().attributeExists("errorMsg"));
+    }
+    assertThat(repository.count()).isEqualTo(before);
   }
 
   @Test

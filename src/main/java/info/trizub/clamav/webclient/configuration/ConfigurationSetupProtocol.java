@@ -84,7 +84,7 @@ public final class ConfigurationSetupProtocol implements AutoCloseable {
         if (!canStart)
           throw new IllegalArgumentException(
               "Restart or recreate the Web UI container to activate startup settings");
-        if (!engine.store().snapshot().setupComplete())
+        if (!engine.store().refresh().setupComplete())
           throw new IllegalArgumentException(
               "Review and save configuration before starting the application");
         if (engine.store().requiresDatabaseChoice(engine.values(true).get("spring.datasource.url")))
@@ -109,18 +109,15 @@ public final class ConfigurationSetupProtocol implements AutoCloseable {
           ConfigurationTransport.requireConfirmation(
               request.secure(), Boolean.TRUE.equals(body.get("acknowledgeHttp")));
         engine.apply(review, Boolean.TRUE.equals(body.get("acknowledgeDatabase")), "recovery");
-        return response(
-            200,
-            Map.of(
-                "ok",
-                true,
-                "message",
-                canStart
-                    ? "Configuration saved. Start the application when ready."
-                    : "Configuration saved. Restart the Web UI container to activate startup settings.",
-                "view",
-                view()),
-            false);
+        var updated = view();
+        String message =
+            canStart
+                ? "Configuration saved. Start the application when ready."
+                : "Configuration saved. Restart the Web UI container to activate startup settings.";
+        if (Boolean.TRUE.equals(updated.get("databaseChoiceRequired")))
+          message =
+              "Settings saved. Restore the external connection or explicitly review the database selection before starting.";
+        return response(200, Map.of("ok", true, "message", message, "view", updated), false);
       }
       Map<String, String> changes = stringMap(body.get("changes"));
       Set<String> clear = stringSet(body.get("clearSecrets"));
@@ -174,7 +171,11 @@ public final class ConfigurationSetupProtocol implements AutoCloseable {
     view.put("setup", true);
     view.put("canStart", canStart);
     view.put("setupComplete", engine.store().snapshot().setupComplete());
-    view.put("recovery", !canStart || engine.store().snapshot().setupComplete());
+    view.put(
+        "recovery",
+        !canStart
+            || engine.store().snapshot().setupComplete()
+            || Boolean.TRUE.equals(view.get("databaseChoiceRequired")));
     return view;
   }
 

@@ -54,18 +54,31 @@ public final class ConfigurationBootstrap {
   }
 
   public static boolean needsSetup(ConfigurableEnvironment environment) {
+    return setupMode(environment) != null;
+  }
+
+  static String setupMode(ConfigurableEnvironment environment) {
     if (environment.getProperty(
         "clamav.configuration.recovery",
         Boolean.class,
         environment.getProperty("CLAMAV_CONFIGURATION_RECOVERY", Boolean.class, false)))
-      return true;
+      return "Startup recovery";
     var store = ConfigurationSource.store(environment).orElseThrow();
-    if (store.requiresDatabaseChoice(
-        environment.getProperty(
-            "spring.datasource.url",
-            ConfigurationCatalog.get("spring.datasource.url").defaultValue()))) return true;
+    if (store.requiresDatabaseChoice(databaseUrl(environment)))
+      return "Database recovery (previous external database settings missing)";
+    return firstRun(environment, store) ? "First-time setup" : null;
+  }
+
+  private static String databaseUrl(ConfigurableEnvironment environment) {
+    return environment.getProperty(
+        ConfigurationStore.DATABASE_URL,
+        ConfigurationCatalog.get(ConfigurationStore.DATABASE_URL).defaultValue());
+  }
+
+  private static boolean firstRun(ConfigurableEnvironment environment, ConfigurationStore store) {
     if (store.snapshot().setupComplete()) return false;
-    if (ConfigurationSource.override(environment, ConfigurationCatalog.get("spring.datasource.url"))
+    if (ConfigurationSource.override(
+                environment, ConfigurationCatalog.get(ConfigurationStore.DATABASE_URL))
             .isPresent()
         || ConfigurationSource.override(
                 environment, ConfigurationCatalog.get("clamav.service.host"))
@@ -87,7 +100,8 @@ public final class ConfigurationBootstrap {
 
   public static void run(Class<?> applicationClass, String[] arguments) throws Exception {
     ConfigurableEnvironment initial = environment(arguments);
-    if (needsSetup(initial)) serve(initial, "First-time setup");
+    String mode = setupMode(initial);
+    if (mode != null) serve(initial, mode);
     while (true) {
       AtomicReference<ConfigurableEnvironment> prepared =
           new AtomicReference<>(environment(arguments));
@@ -96,11 +110,15 @@ public final class ConfigurationBootstrap {
           (ApplicationListener<ApplicationEnvironmentPreparedEvent>)
               event -> {
                 prepared.set(event.getEnvironment());
-                ConfigurationSource.store(event.getEnvironment())
-                    .ifPresent(
-                        store ->
-                            store.noteExternalDatabase(
-                                event.getEnvironment().getProperty("spring.datasource.url", "")));
+                // Recheck the effective selection immediately before Spring creates its data
+                // source.
+                var store =
+                    ConfigurationSource.store(event.getEnvironment())
+                        .orElseGet(() -> ConfigurationSource.install(event.getEnvironment()));
+                String url = databaseUrl(event.getEnvironment());
+                if (store.requiresDatabaseChoice(url))
+                  throw new IllegalStateException("Review the database selection before starting");
+                store.noteExternalDatabase(url);
               });
       try {
         application.run(arguments);

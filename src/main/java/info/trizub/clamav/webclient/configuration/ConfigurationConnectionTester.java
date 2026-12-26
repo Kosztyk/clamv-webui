@@ -1,20 +1,21 @@
 package info.trizub.clamav.webclient.configuration;
 
 import info.trizub.clamav.webclient.identity.AuthenticationProviderProber;
+import info.trizub.clamav.webclient.model.ClamdEndpoint;
+import info.trizub.clamav.webclient.service.ClamavClientProvider;
 import info.trizub.clamav.webclient.service.RestTransportPolicy;
 import jakarta.annotation.PreDestroy;
 import java.net.*;
-import java.nio.ByteBuffer;
-import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.springframework.stereotype.Component;
+import xyz.capybara.clamav.Platform;
 
 /** Small bounded test pool; cancelled OS/DNS/JDBC calls cannot exhaust request or scan workers. */
 @Component
 public final class ConfigurationConnectionTester implements AutoCloseable {
+  private final ClamavClientProvider probes = new ClamavClientProvider();
   private final ThreadPoolExecutor executor =
       new ThreadPoolExecutor(
           2,
@@ -132,25 +133,9 @@ public final class ConfigurationConnectionTester implements AutoCloseable {
       case "clamd" -> {
         String host = values.get("clamav.service.host");
         int port = Integer.parseInt(values.get("clamav.service.port"));
-        byte[] pong = new byte[64];
-        int count;
-        if (host.startsWith("/")) {
-          try (SocketChannel socket = SocketChannel.open(StandardProtocolFamily.UNIX)) {
-            socket.connect(UnixDomainSocketAddress.of(host));
-            socket.write(ByteBuffer.wrap("zPING\0".getBytes(StandardCharsets.US_ASCII)));
-            ByteBuffer buffer = ByteBuffer.wrap(pong);
-            count = socket.read(buffer);
-          }
-        } else {
-          try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), 3000);
-            socket.setSoTimeout(3000);
-            socket.getOutputStream().write("zPING\0".getBytes(StandardCharsets.US_ASCII));
-            count = socket.getInputStream().read(pong);
-          }
-        }
-        if (count < 4 || !new String(pong, 0, count, StandardCharsets.US_ASCII).startsWith("PONG"))
-          throw new IllegalArgumentException("Invalid daemon reply");
+        // A probe works before Spring starts and uses the same bounded wire
+        // framing for TCP and Unix sockets as a normal health check.
+        probes.probeFor(new ClamdEndpoint("configuration", host, port, Platform.UNIX)).ping();
         yield "ClamAV replied PONG. Settings have not been saved.";
       }
       case "database" -> {
@@ -232,5 +217,6 @@ public final class ConfigurationConnectionTester implements AutoCloseable {
   @PreDestroy
   public void close() {
     executor.shutdownNow();
+    probes.close();
   }
 }

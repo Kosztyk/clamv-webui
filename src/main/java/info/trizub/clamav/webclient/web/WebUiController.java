@@ -1,6 +1,5 @@
 package info.trizub.clamav.webclient.web;
 
-import info.trizub.clamav.webclient.config.WebhookNotificationProperties;
 import info.trizub.clamav.webclient.model.ClamdEndpoint;
 import info.trizub.clamav.webclient.model.Role;
 import info.trizub.clamav.webclient.model.ScanJob;
@@ -63,7 +62,6 @@ public class WebUiController {
   private static final String PAGE_SCAN = "pages/scan";
   private static final String PAGE_JOBS = "pages/jobs";
   private static final String PAGE_JOB = "pages/job";
-  private static final String PAGE_SETTINGS = "pages/settings";
   private static final String PAGE_ENDPOINTS = "pages/endpoints";
   private static final String PAGE_USERS = "pages/users";
   private static final String PAGE_WATCH = "pages/watch";
@@ -82,8 +80,6 @@ public class WebUiController {
   private final UserService userService;
   private final info.trizub.clamav.webclient.repo.ExternalIdentityRepository externalIdentities;
   private final WatchedDirectoryRepository watchRepo;
-  private final WebhookAddressPolicy webhookPolicy;
-  private final WebhookNotificationProperties webhookProperties;
 
   public WebUiController(
       ClamdTopService clamdTop,
@@ -96,9 +92,7 @@ public class WebUiController {
       AppUserRepository userRepo,
       UserService userService,
       info.trizub.clamav.webclient.repo.ExternalIdentityRepository externalIdentities,
-      WatchedDirectoryRepository watchRepo,
-      WebhookAddressPolicy webhookPolicy,
-      WebhookNotificationProperties webhookProperties) {
+      WatchedDirectoryRepository watchRepo) {
     this.clamdTop = clamdTop;
     this.settings = settings;
     this.endpoints = endpoints;
@@ -110,8 +104,6 @@ public class WebUiController {
     this.userService = userService;
     this.externalIdentities = externalIdentities;
     this.watchRepo = watchRepo;
-    this.webhookPolicy = webhookPolicy;
-    this.webhookProperties = webhookProperties;
   }
 
   @GetMapping("/login")

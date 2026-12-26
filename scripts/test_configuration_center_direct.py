@@ -76,7 +76,7 @@ def main():
                 private_password = 'direct-browser-database-private-password'
                 page.get_by_label('Database password', exact=True).fill(private_password)
                 page.get_by_role('button', name='Review changes', exact=False).click()
-                expect(page.locator('.cc-message')).to_contain_text('Allow configuration over HTTP')
+                expect(page.locator('.cc-message')).to_contain_text('Allow sign-in and configuration over HTTP on this trusted network (saved)')
                 check(page.get_by_role('dialog').count() == 0, 'Unconfirmed HTTP credential submission is blocked with an actionable choice')
                 check(not any(private_password in body for body in payloads), 'The browser sends no draft password before HTTP confirmation')
                 acknowledgement.check()

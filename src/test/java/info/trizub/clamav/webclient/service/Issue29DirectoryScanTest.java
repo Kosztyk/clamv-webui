@@ -89,6 +89,39 @@ class Issue29DirectoryScanTest {
   }
 
   @Test
+  void filteredDirectoryRetainsPositiveVerdictEvenIfEveryReportedPathIsTooLong() throws Exception {
+    DaemonScanPolicy policy = policy("ExcludePath \\.skip$\n");
+    Path tree = Files.createDirectory(root.resolve("tree"));
+    Path file = Files.writeString(tree.resolve("sample"), "fixture");
+    ClamdClient client = mock(ClamdClient.class);
+    when(client.parallelScan(file))
+        .thenReturn(new ScanResult.VirusFound(Map.of("x".repeat(4097), List.of("Test"))));
+    var report = policy.scanPathReport(client, endpoint, tree);
+    assertThat(report.result()).isInstanceOf(ScanResult.VirusFound.class);
+    assertThat(((ScanResult.VirusFound) report.result()).getFoundViruses()).isEmpty();
+    assertThat(report.detectionsTruncated()).isTrue();
+    assertThat(report.scannedFiles()).isOne();
+    assertThat(report.failedFiles()).isZero();
+  }
+
+  @Test
+  void filteredDirectoryFlagsSignatureOmissionsWithoutDoubleCountingFailures() throws Exception {
+    DaemonScanPolicy policy = policy("ExcludePath \\.skip$\n");
+    Path tree = Files.createDirectory(root.resolve("tree"));
+    Path file = Files.writeString(tree.resolve("sample"), "fixture");
+    ClamdClient client = mock(ClamdClient.class);
+    when(client.parallelScan(file))
+        .thenReturn(
+            new ScanResult.VirusFound(Map.of(file.toString(), List.of("x".repeat(257), "Test"))));
+    var report = policy.scanPathReport(client, endpoint, tree);
+    assertThat(report.detectionsTruncated()).isTrue();
+    assertThat(((ScanResult.VirusFound) report.result()).getFoundViruses().get(file.toString()))
+        .containsExactly("Test");
+    assertThat(report.scannedFiles()).isOne();
+    assertThat(report.failedFiles()).isZero();
+  }
+
+  @Test
   void nativeDirectoryCommandFailureFallsBackToFileLevelAndReportsUnscannableEntry()
       throws Exception {
     DaemonScanPolicy policy = policy("MaxScanSize 0\n");

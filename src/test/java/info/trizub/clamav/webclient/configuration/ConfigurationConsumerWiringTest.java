@@ -37,6 +37,7 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.*;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Checks saved GUI values at actual framework binders and service boundaries. */
 class ConfigurationConsumerWiringTest {
@@ -199,7 +200,12 @@ class ConfigurationConsumerWiringTest {
       ReflectionTestUtils.setField(bridge, "mapper", new ObjectMapper());
       long begin = System.nanoTime();
       assertThatThrownBy(() -> bridge.read("summary", Map.of()))
-          .hasMessageContaining("Cannot read the configured external REST API response");
+          .isInstanceOfSatisfying(
+              ResponseStatusException.class,
+              error -> {
+                assertThat(error.getStatusCode().value()).isEqualTo(504);
+                assertThat(error.getReason()).isEqualTo("External REST API request timed out");
+              });
       assertThat(Duration.ofNanos(System.nanoTime() - begin)).isLessThan(Duration.ofSeconds(3));
       assertThat(
               bridge

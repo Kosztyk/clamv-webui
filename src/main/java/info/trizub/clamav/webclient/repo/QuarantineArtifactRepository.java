@@ -11,6 +11,16 @@ import org.springframework.data.repository.query.Param;
 public interface QuarantineArtifactRepository extends JpaRepository<QuarantineArtifact, String> {
   List<QuarantineArtifact> findByJobIdOrderByIdAsc(String jobId);
 
+  // Retention only needs IDs and destination paths. A single directory scan may
+  // have many artifacts, so bound the result independently of the job page.
+  record Destination(String id, String jobId, String destinationPath) {}
+
+  @Query(
+      "select a.id, a.jobId, a.destinationPath from QuarantineArtifact a "
+          + "where a.jobId in :jobs and a.id > :after order by a.id")
+  List<Destination> retentionDestinations(
+      @Param("jobs") List<String> jobs, @Param("after") String after, Pageable page);
+
   /** Keyset traversal also repairs finished jobs whose permission hardening was interrupted. */
   @Query(
       "select a from QuarantineArtifact a where a.id > :lastId and a.status in "

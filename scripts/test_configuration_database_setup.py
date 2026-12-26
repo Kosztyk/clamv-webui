@@ -20,6 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('smoke',ROOT/'tools/verify-configuration-center.py')
 smoke=importlib.util.module_from_spec(spec);spec.loader.exec_module(smoke)
 PASSWORD='synthetic-database-setup-password'
+HTTP_CONFIRMATION='Allow sign-in and configuration over HTTP on this trusted network (saved)'
 
 class PostgreSQL(socketserver.StreamRequestHandler):
     def handle(self):
@@ -58,6 +59,57 @@ class PostgreSQL(socketserver.StreamRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address=True
     daemon_threads=True
+
+
+def verify_recovery_choice(browser, jar, check):
+    """A pool-only edit cannot imply consent to switch an external deployment to H2."""
+    with tempfile.TemporaryDirectory(prefix='database-choice-regression-') as name:
+        work = Path(name)
+        conf = work / 'conf'
+        conf.mkdir(mode=0o700)
+        (conf / 'configuration-database-state.properties').write_text(
+            'kind=external\ngeneration=previous-server\n')
+        app = smoke.Application(jar, work, forwarded=False)
+        page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+        try:
+            app.wait('/setup/')
+            page.goto(app.base + '/setup/')
+            page.get_by_label('Recovery credential', exact=True).fill(
+                (conf / 'configuration-recovery-token').read_text().strip())
+            page.get_by_role('button', name='Unlock configuration', exact=True).click()
+            card = page.locator('[data-section="database"]')
+            expand = card.locator('.cc-expand')
+            if expand.get_attribute('aria-expanded') != 'true':
+                expand.click()
+            choice = card.get_by_role('button', name='Review this database selection')
+            expect(choice).to_be_visible()
+            start = page.get_by_role('button', name='Start application', exact=True)
+            expect(start).to_be_disabled()
+            card.locator('.cc-advanced summary').click()
+            card.locator('[data-key="spring.datasource.hikari.connection-timeout"] input').fill('15000')
+            page.get_by_role('button', name='Review changes', exact=False).click()
+            dialog = page.get_by_role('dialog')
+            expect(dialog).to_contain_text('does not select a database')
+            expect(dialog.locator('tbody tr')).to_have_count(1)
+            dialog.get_by_role('checkbox').check()
+            dialog.get_by_role('button', name='Apply reviewed changes').click()
+            expect(dialog).to_have_count(0)
+            expect(choice).to_be_visible()
+            expect(start).to_be_disabled()
+            check(app.api('start', {})[0] == 400,
+                  'Pool timeout acknowledgement alone leaves database recovery blocked')
+            # Authorize sensitive changes over this isolated loopback HTTP session.
+            page.get_by_label(HTTP_CONFIRMATION, exact=True).check()
+            choice.click()
+            expect(dialog.locator('tbody')).to_contain_text('jdbc:h2:')
+            dialog.get_by_role('checkbox').check()
+            dialog.get_by_role('button', name='Apply reviewed changes').click()
+            expect(start).to_be_enabled()
+            check(not (work / 'data/clamav-web-client.mv.db').exists(),
+                  'Explicit H2 review enables Start without opening a database')
+        finally:
+            page.close()
+            app.close()
 
 
 def main():
@@ -99,9 +151,9 @@ def main():
                 card.locator('[data-key="spring.datasource.username"] input').fill('probe_user')
                 card.locator('[data-key="spring.datasource.password"] input[type="password"]').fill(PASSWORD)
                 before=len([request for request in requests if request.endswith('/api/test')]);test(card)
-                expect(card.locator('.cc-test-result')).to_contain_text('Allow configuration over HTTP')
+                expect(card.locator('.cc-test-result')).to_contain_text(HTTP_CONFIRMATION)
                 check(len([request for request in requests if request.endswith('/api/test')])==before,'HTTP testing still requires explicit confirmation before sending a new database password')
-                page.get_by_label('Allow sign-in and configuration over HTTP on this trusted network (saved)',exact=True).check()
+                page.get_by_label(HTTP_CONFIRMATION,exact=True).check()
                 postgres.delay=4;test(card);expect(card.locator('.cc-test-result')).to_have_attribute('data-test-status','succeeded',timeout=12000)
                 check('SELECT 1 succeeded' in card.locator('.cc-test-result').inner_text(),'PostgreSQL login slower than three seconds succeeds over direct HTTP before Spring startup')
                 check('SELECT 1' in postgres.queries and not any('CREATE ' in query.upper() for query in postgres.queries),'The actual PostgreSQL driver authenticates and validates SELECT 1 without schema creation')
@@ -127,12 +179,14 @@ def main():
                 check('SELECT 1 succeeded' in card.locator('.cc-test-result').inner_text(),'The same H2 database verifies successfully after startup using its saved credential')
                 _,view=app.api('view',{});version=view['version']
                 card.locator('[data-key="spring.datasource.password"] input[type="password"]').fill('synthetic-invalid-password')
-                page.get_by_label('Allow sign-in and configuration over HTTP on this trusted network (saved)',exact=True).check();test(card)
+                page.get_by_label(HTTP_CONFIRMATION,exact=True).check();test(card)
                 expect(card.locator('.cc-test-result.cc-error')).to_contain_text('authentication failed')
                 _,after=app.api('view',{});check(after['version']==version,'Failed tests against the initialized H2 database do not replace saved credentials')
                 check(PASSWORD not in (work/'conf/configuration-center.properties').read_text(),'The approved database password remains encrypted')
                 check(not errors,'The complete HTTP database-test, review/start and retest flow has no JavaScript errors')
-                context.close();browser.close()
+                context.close()
+                verify_recovery_choice(browser, args.jar.resolve(), check)
+                browser.close()
         finally:app.close();postgres.shutdown()
     print(f'Completed {count} database setup browser checks.',flush=True)
 

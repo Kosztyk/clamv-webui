@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -20,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -74,7 +74,7 @@ type mcpBridge struct {
 }
 
 func newMCPBridge(client *apiClient, endpoint int64, options mcpOptions) (*mcpBridge, error) {
-	b := &mcpBridge{client: client, endpoint: endpoint, options: options, slots: make(chan struct{}, 4)}
+	b := &mcpBridge{client: client, endpoint: endpoint, options: options, slots: make(chan struct{}, maxConcurrentCalls)}
 	for _, path := range options.Roots {
 		absolute, err := filepath.Abs(path)
 		if err != nil || path == "" {
@@ -153,10 +153,6 @@ type mcpPathResult struct {
 }
 type mcpEndpointsResult struct {
 	Endpoints []endpoint `json:"endpoints"`
-}
-type mcpHealthResult struct {
-	Health  health  `json:"health"`
-	Metrics metrics `json:"metrics"`
 }
 
 func (b *mcpBridge) endpointFor(id *int64) (int64, error) {
@@ -250,9 +246,6 @@ func (b *mcpBridge) scanFile(ctx context.Context, _ *mcp.CallToolRequest, args m
 	if err != nil {
 		return nil, job{}, mcpAPIError(err)
 	}
-	if created.Created != 1 || len(created.JobIDs) != 1 || validJobID(created.JobIDs[0]) != nil {
-		return nil, job{}, fmt.Errorf("API returned an invalid scan submission")
-	}
 	jobID := created.JobIDs[0]
 	for {
 		value, err := getJob(ctx, b.client, jobID)
@@ -262,9 +255,6 @@ func (b *mcpBridge) scanFile(ctx context.Context, _ *mcp.CallToolRequest, args m
 		if value.Status == "FINISHED" {
 			// A malware-positive or failed scan is a completed observation, not a broken MCP call.
 			return nil, value, nil
-		}
-		if !oneOf(value.Status, "QUEUED", "RUNNING") {
-			return nil, job{}, fmt.Errorf("API returned invalid scan state; accepted job ID: %s", jobID)
 		}
 		timer := time.NewTimer(b.options.Interval)
 		select {
@@ -289,21 +279,12 @@ func (b *mcpBridge) scanPath(ctx context.Context, _ *mcp.CallToolRequest, args m
 	if err != nil {
 		return nil, mcpPathResult{}, err
 	}
-	body := map[string]any{"path": args.Path}
-	if id > 0 {
-		body["endpointId"] = id
-	}
-	data, _ := json.Marshal(body)
-	var result mcpPathResult
-	if err := b.client.request(ctx, "POST", "/scans/paths", nil, bytes.NewReader(data), "application/json", &result, false); err != nil {
-		return nil, result, mcpAPIError(err)
-	}
-	if validJobID(result.JobID) != nil {
-		return nil, result, fmt.Errorf("API returned an invalid scan submission")
+	jobID, err := b.client.submitPath(ctx, args.Path, id)
+	if err != nil {
+		return nil, mcpPathResult{}, mcpAPIError(err)
 	}
 	// 202 guarantees acceptance, not a race-free QUEUED observation.
-	result.Status = "ACCEPTED"
-	return nil, result, nil
+	return nil, mcpPathResult{JobID: jobID, Status: "ACCEPTED"}, nil
 }
 
 func (b *mcpBridge) getJob(ctx context.Context, _ *mcp.CallToolRequest, args mcpJobArgs) (*mcp.CallToolResult, job, error) {
@@ -319,18 +300,13 @@ func (b *mcpBridge) getJob(ctx context.Context, _ *mcp.CallToolRequest, args mcp
 	return nil, result, mcpAPIError(err)
 }
 
-func (b *mcpBridge) checkHealth(ctx context.Context, _ *mcp.CallToolRequest, _ mcpEmptyArgs) (*mcp.CallToolResult, mcpHealthResult, error) {
+func (b *mcpBridge) checkHealth(ctx context.Context, _ *mcp.CallToolRequest, _ mcpEmptyArgs) (*mcp.CallToolResult, healthReport, error) {
 	done, err := b.enter()
 	if err != nil {
-		return nil, mcpHealthResult{}, err
+		return nil, healthReport{}, err
 	}
 	defer done()
-	var result mcpHealthResult
-	query := endpointQuery(globals{Endpoint: b.endpoint})
-	if err := b.client.request(ctx, "GET", "/health/clamd", query, nil, "", &result.Health, true); err != nil {
-		return nil, result, mcpAPIError(err)
-	}
-	err = b.client.request(ctx, "GET", "/metrics/clamd", query, nil, "", &result.Metrics, false)
+	result, err := b.client.healthReport(ctx, b.endpoint)
 	return nil, result, mcpAPIError(err)
 }
 
@@ -443,35 +419,57 @@ func validateMCPListen(address string) error {
 func mcpHTTPToken(path string, getenv func(string) string) (string, error) {
 	token := getenv("CLAMAV_MCP_HTTP_TOKEN")
 	if path != "" {
-		file, err := os.Open(path)
+		data, info, err := readLimitedFile(path, 4096)
 		if err != nil {
 			return "", usage("cannot read MCP HTTP token file")
-		}
-		defer file.Close()
-		info, err := file.Stat()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-			return "", usage("invalid MCP HTTP token file")
 		}
 		if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 			return "", usage("MCP HTTP token file must be private (chmod 600)")
 		}
-		data, err := io.ReadAll(io.LimitReader(file, 4097))
-		if err != nil || len(data) > 4096 {
-			return "", usage("cannot read MCP HTTP token file")
-		}
 		token = strings.TrimSpace(string(data))
 	}
-	if len(token) < 32 || len(token) > 4096 || strings.ContainsAny(token, " \t\r\n") {
+	if len(token) < 32 || len(token) > 4096 || strings.ContainsFunc(token, unicode.IsSpace) || strings.ContainsFunc(token, unicode.IsControl) {
 		return "", usage("MCP HTTP requires a separate random Bearer token of at least 32 characters via --http-token-file or CLAMAV_MCP_HTTP_TOKEN")
 	}
 	return token, nil
+}
+
+// The SDK sets its own Cache-Control header. Apply the bridge's privacy policy
+// at the first response write, before any job, path or audit data can be sent.
+type mcpResponseWriter struct {
+	http.ResponseWriter
+	committed bool
+}
+
+func (w *mcpResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *mcpResponseWriter) WriteHeader(status int) {
+	if !w.committed {
+		w.Header().Set("Cache-Control", "no-store, no-transform")
+		w.committed = status >= 200
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *mcpResponseWriter) Write(data []byte) (int, error) {
+	if !w.committed {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *mcpResponseWriter) FlushError() error {
+	if !w.committed {
+		w.WriteHeader(http.StatusOK)
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func mcpHTTPHandler(server *mcp.Server, token string, origins []string) (http.Handler, error) {
 	allowed := map[string]bool{}
 	for _, origin := range origins {
 		u, err := url.Parse(origin)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.ForceQuery || u.RawQuery != "" || strings.ContainsAny(origin, "*#") {
 			return nil, usage("allowed MCP Origins must be exact HTTPS origins without a path")
 		}
 		allowed[origin] = true
@@ -504,6 +502,6 @@ func mcpHTTPHandler(server *mcp.Server, token string, origins []string) (http.Ha
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		sdk.ServeHTTP(w, r)
+		sdk.ServeHTTP(&mcpResponseWriter{ResponseWriter: w}, r)
 	}), nil
 }
