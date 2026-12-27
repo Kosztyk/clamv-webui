@@ -1,7 +1,7 @@
 {
   "bomFormat" : "CycloneDX",
   "specVersion" : "1.6",
-  "serialNumber" : "urn:uuid:302e729a-7bbb-3ab7-a62f-b7e37bf4befd",
+  "serialNumber" : "urn:uuid:6bca15c6-0d5e-3186-b28f-7c6bc84fe4af",
   "version" : 1,
   "metadata" : {
     "lifecycles" : [
@@ -57,10 +57,10 @@
     },
     "component" : {
       "type" : "library",
-      "bom-ref" : "pkg:maven/info.trizub.clamav/clamav-web-client@2.1.1-beta.4?type=jar",
+      "bom-ref" : "pkg:maven/info.trizub.clamav/clamav-web-client@2.1.2?type=jar",
       "group" : "info.trizub.clamav",
       "name" : "clamav-web-client",
-      "version" : "2.1.1-beta.4",
+      "version" : "2.1.2",
       "description" : "Web client for ClamAV antivirus service",
       "licenses" : [
         {
@@ -70,7 +70,7 @@
           }
         }
       ],
-      "purl" : "pkg:maven/info.trizub.clamav/clamav-web-client@2.1.1-beta.4?type=jar",
+      "purl" : "pkg:maven/info.trizub.clamav/clamav-web-client@2.1.2?type=jar",
       "externalReferences" : [
         {
           "type" : "website",
@@ -9935,7 +9935,7 @@
   ],
   "dependencies" : [
     {
-      "ref" : "pkg:maven/info.trizub.clamav/clamav-web-client@2.1.1-beta.4?type=jar",
+      "ref" : "pkg:maven/info.trizub.clamav/clamav-web-client@2.1.2?type=jar",
       "dependsOn" : [
         "pkg:maven/org.apache.httpcomponents.client5/httpclient5@5.6.5?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-thymeleaf@4.2.1?type=jar",

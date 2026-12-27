@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 export GIT_PAGER=cat GH_PAGER=cat PAGER=cat GH_HOST=github.com
-publish_version=2.1.1-beta.4
+publish_version=2.1.2
 publish_prefix="clamav-webui-v$publish_version"
 publish_work=''
 publish_mode=push
