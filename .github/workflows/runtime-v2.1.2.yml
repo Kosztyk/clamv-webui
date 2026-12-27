@@ -29,7 +29,8 @@ jobs:
           test "$(tail -1 "$RUNNER_TEMP/Dockerfile.runtime")" = 'COPY --from=runtime-rootfs / /'
           docker buildx build --progress=plain --provenance=false --platform linux/amd64 \
             -f "$RUNNER_TEMP/Dockerfile.runtime" -t clamav-web-client:offline-runtime \
-            --output "type=docker,dest=$RUNNER_TEMP/runtime-image.tar" .
+            --load .
+          docker image save -o "$RUNNER_TEMP/runtime-image.tar" clamav-web-client:offline-runtime
       - name: Verify the single runtime layer before archiving
         working-directory: ${{ runner.temp }}
         run: |
