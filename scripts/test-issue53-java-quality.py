@@ -32,6 +32,8 @@ def main():
         t=Path(d)
         a=t/'pom.xml';a.write_text(pom.read_text().replace('<jacoco.minimum.line.coverage>0.82</jacoco.minimum.line.coverage>','<jacoco.minimum.line.coverage>0.00</jacoco.minimum.line.coverage>'))
         should_fail(lambda:checker.verify(a,ci,rel,gate),'Coverage threshold removed -> rejected')
+        a.write_text(pom.read_text().replace('spotbugsXml.xml','uncollected-report.xml'))
+        should_fail(lambda:checker.verify(a,ci,rel,gate),'SpotBugs output and comparator disagree')
         b=t/'ci.yml';b.write_text(ci.read_text().replace('    needs: [changes, static, api-contract, java-tests, java-quality,','    needs: [changes, static, api-contract, java-tests,'))
         should_fail(lambda:checker.verify(pom,b,rel,gate),'Java quality not required by gate -> rejected')
         d=t/'release.yml';d.write_text(rel.read_text().replace('-Dspotless.ratchet.ref=HEAD^', '-Dspotless.ratchet.ref=HEAD'))

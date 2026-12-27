@@ -291,6 +291,49 @@ class ConfigurationCoreTest {
   }
 
   @Test
+  void poolEditsAndFailedCommitsCannotApproveAChangeToH2() {
+    var store = store();
+    store.noteExternalDatabase("jdbc:postgresql://database/app");
+    var engine = engine(new MockEnvironment(), store);
+    var timeout =
+        engine.review(
+            "0", Map.of("spring.datasource.hikari.connection-timeout", "15000"), Set.of());
+    assertThat(timeout.databaseChange()).isTrue();
+    engine.apply(timeout, true, "owner");
+    var env = new MockEnvironment();
+    var restarted = engine(env, store());
+    assertThat(restarted.view()).containsEntry("databaseChoiceRequired", true);
+    assertThat(ConfigurationBootstrap.setupMode(env)).contains("Database recovery");
+    String h2 = ConfigurationCatalog.get("spring.datasource.url").defaultValue();
+    var choose = restarted.review("1", Map.of("spring.datasource.url", h2), Set.of());
+    try (var files =
+        org.mockito.Mockito.mockStatic(
+            info.trizub.clamav.webclient.util.AtomicPropertiesFile.class,
+            invocation -> {
+              if ("storeAtomic".equals(invocation.getMethod().getName())
+                  && store.file().equals(invocation.getArgument(0)))
+                throw new java.io.IOException("Simulated interrupted configuration commit");
+              return invocation.callRealMethod();
+            })) {
+      assertThatThrownBy(() -> restarted.apply(choose, true, "owner"))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("could not be saved");
+    }
+    assertThat(store().snapshot().revision()).isEqualTo("1");
+    assertThat(store().requiresDatabaseChoice(h2)).isTrue();
+    // A later save may reuse the failed revision number. It cannot inherit that approval.
+    store.save("1", Map.of("app.concurrentScans", "3"), Set.of(), true, "owner");
+    assertThat(store().requiresDatabaseChoice(h2)).isTrue();
+    var selected = restarted.review("2", Map.of("spring.datasource.url", h2), Set.of());
+    restarted.apply(selected, true, "owner");
+    assertThat(store().requiresDatabaseChoice(h2)).isFalse();
+    assertThat(store().requiresDatabaseChoice("jdbc:h2:file:./data/other")).isTrue();
+    var fresh = new MockEnvironment();
+    engine(fresh, store());
+    assertThat(ConfigurationBootstrap.needsSetup(fresh)).isFalse();
+  }
+
+  @Test
   void dangerousJdbcOptionsMismatchedDriversAndSameSiteDowngradeAreRejected() {
     for (String url :
         List.of(

@@ -7,11 +7,14 @@ import info.trizub.clamav.webclient.metrics.ClamdMetricsCollector;
 import info.trizub.clamav.webclient.model.ClamdEndpoint;
 import info.trizub.clamav.webclient.service.*;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.io.*;
 import java.net.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -129,48 +132,50 @@ class ClamdSchedulingTest {
 
   @Test
   void aRealBlockedMetricsPollDoesNotStopOtherScheduledTasks() throws Exception {
-    var accepted = new CountDownLatch(1);
-    var worker = Executors.newSingleThreadExecutor();
-    try (var server = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))) {
-      server.setSoTimeout(4000);
+    try (var server = ServerSocketChannel.open().socket()) {
+      server.bind(new InetSocketAddress("127.0.0.1", 0));
+      server.setSoTimeout(15000);
       var endpoint = new ClamdEndpoint("silent", "127.0.0.1", server.getLocalPort(), Platform.UNIX);
       ReflectionTestUtils.setField(endpoint, "id", 1L);
       var endpoints = mock(EndpointService.class);
       when(endpoints.all()).thenReturn(List.of(endpoint));
       when(endpoints.get(1L)).thenReturn(endpoint);
-      Future<?> peer =
-          worker.submit(
-              () -> {
-                try (var socket = server.accept();
-                    var input = socket.getInputStream()) {
-                  socket.setSoTimeout(4000);
-                  int value;
-                  while ((value = input.read()) > 0) {}
-                  accepted.countDown();
-                  assertThat(input.read()).isEqualTo(-1);
-                } catch (Exception ex) {
-                  throw new RuntimeException(ex);
-                }
-              });
       runner
           .withUserConfiguration(Polling.class)
           .withBean(EndpointService.class, () -> endpoints)
           .withPropertyValues(
-              "clamav.client.command-timeout=2s",
+              "clamav.client.command-timeout=5s",
               "clamav.metrics.clamd-initial-delay-ms=20",
               "clamav.metrics.clamd-poll-ms=3600000")
           .run(
               context -> {
                 assertThat(context).hasNotFailed();
-                assertThat(accepted.await(1, TimeUnit.SECONDS)).isTrue();
                 var witness = context.getBean(Witness.class);
-                witness.ticks = new CountDownLatch(3);
-                assertThat(witness.ticks.await(500, TimeUnit.MILLISECONDS)).isTrue();
-                assertThat(peer.isDone()).isFalse();
-                peer.get(3, TimeUnit.SECONDS);
+                // Start the accept timeout after Spring startup. Only count ticks once the
+                // real metrics client has sent a complete request to this silent peer.
+                try (var socket = server.accept()) {
+                  socket.setSoTimeout(10000);
+                  var input = socket.getInputStream();
+                  byte[] request = "zVERSION\0".getBytes(StandardCharsets.US_ASCII);
+                  assertThat(input.readNBytes(request.length)).isEqualTo(request);
+                  witness.ticks = new CountDownLatch(3);
+                  assertThat(witness.ticks.await(3, TimeUnit.SECONDS))
+                      .as("three independent scheduled ticks during the blocked metrics poll")
+                      .isTrue();
+
+                  // A nonblocking read returns zero while the client is still waiting and
+                  // -1 if a timeout already freed the scheduler thread.
+                  var channel = socket.getChannel();
+                  channel.configureBlocking(false);
+                  assertThat(channel.read(ByteBuffer.allocate(1)))
+                      .as("metrics request still pending after the third tick")
+                      .isZero();
+                  channel.configureBlocking(true);
+                  assertThat(input.read())
+                      .as("client closes the silent peer on timeout")
+                      .isEqualTo(-1);
+                }
               });
-    } finally {
-      worker.shutdownNow();
     }
   }
 }

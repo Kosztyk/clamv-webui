@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class IntegrationSettingsService {
+  private static final SecureRandom RANDOM = new SecureRandom();
+
   private final Environment environment;
   private final Path file;
   private volatile Properties saved;
@@ -98,7 +100,8 @@ public class IntegrationSettingsService {
     if (configured("clamav.metrics.enabled").isPresent()
         || configured("clamav.metrics.scrape-token").isPresent())
       throw new IllegalArgumentException(
-          "Prometheus access is controlled by deployment settings or Configuration Center; change it at its source.");
+          "Prometheus access is controlled by deployment settings or Configuration Center; change"
+              + " it at its source.");
     Properties next = copy();
     String token = replacement == null ? "" : replacement.trim();
     if (!token.isEmpty()) {
@@ -116,7 +119,7 @@ public class IntegrationSettingsService {
 
   public synchronized String generateMetricsToken() {
     byte[] bytes = new byte[32];
-    new SecureRandom().nextBytes(bytes);
+    RANDOM.nextBytes(bytes);
     String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     saveMetrics(true, token);
     return token;
@@ -134,7 +137,8 @@ public class IntegrationSettingsService {
         || configured("clamav.config.discovery-enabled").isPresent()
         || configured("clamav.config.poll-ms").isPresent())
       throw new IllegalArgumentException(
-          "Configuration observation is controlled by deployment settings or Configuration Center; change it at its source.");
+          "Configuration observation is controlled by deployment settings or Configuration Center;"
+              + " change it at its source.");
     if (seconds < 5 || seconds > 3600)
       throw new IllegalArgumentException(
           "Choose a configuration polling interval from 5 to 3600 seconds.");

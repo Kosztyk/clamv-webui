@@ -53,10 +53,19 @@ limiter = source('service/DetectionReportLimiter.java')
 assert 'MAX_UTF8_BYTES' in limiter and 'writeValueAsBytes' in limiter
 assert 'DetectionReportLimiter.limit(result, resultMapper)' in worker
 retention = source('service/StorageRetentionService.java')
-assert 'quarantineArtifacts.findByJobIdOrderByIdAsc(row.id())' in retention
-assert 'allArtifactsAbsent' in retention
+assert 'findByJobIdOrderByIdAsc' not in retention
+assert 'quarantineArtifacts.retentionDestinations(ids, after, page)' in retention
+assert 'withoutJournaledFiles' in retention and 'definitelyAbsent' in retention
+assert 'retentionUsesBoundedQueriesAndChecksEveryPageOfDestinations' in (root / 'src/test/java/info/trizub/clamav/webclient/service/UploadBatchPersistenceTest.java').read_text()
 assert 'getScanTargetWasDirectory()' in coordinator and 'scanTargetWasDirectory' in source('model/ScanJob.java')
-assert 'synchronized (dispatchLock)' in worker and re.search(r'synchronized \(dispatchLock\)\s*\{\s*if \(stopping\) return;\s*claimed = markRunning',worker)
+assert 'synchronized (dispatchLock)' in worker
+assert 'if (stopping || !markRunning(jobId)) return;' in worker
+assert not re.search(r'synchronized \(dispatchLock\)\s*\{[^}]*markRunning', worker)
+assert '@Transactional(timeout = 5)' in source('repo/ScanJobRepository.java')
+assert 'artifactCoordinator.protectDetection(jobId)' in worker
+assert 'positiveGuard.committed(jobId)' in coordinator
+assert 'this.cleanupRecovered = uploads::cleanupRecovered;' in coordinator
+assert 'if (job.getType() == ScanJobType.UPLOAD) cleanupRecovered.accept(jobId);' in coordinator
 assert 'lifecyclePhaseTimeout.toSeconds() - 5' in worker
 pg_legacy_repair = source('db/PostgresLegacyProcessedPathCompatibility.java')
 assert 'Event.BEFORE_MIGRATE' in pg_legacy_repair

@@ -134,7 +134,9 @@ public interface ScanJobRepository
   // One indexed SQL update replaces findAll() + per-row writes during startup.
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Transactional
-  @Query("update ScanJob j set j.status = :queued where j.status = :running")
+  @Query(
+      "update ScanJob j set j.status = :queued where j.status = :running "
+          + "and j.foundVirusesJson is null")
   int requeueInterrupted(
       @Param("running") ScanJobStatus running, @Param("queued") ScanJobStatus queued);
 
@@ -171,7 +173,7 @@ public interface ScanJobRepository
       Pageable pageable);
 
   @Modifying(clearAutomatically = true, flushAutomatically = true)
-  @Transactional
+  @Transactional(timeout = 5)
   @Query(
       "update ScanJob j set j.status = :running, j.startedAt = :started "
           + "where j.id = :id and j.status = :queued")

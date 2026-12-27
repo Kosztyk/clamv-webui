@@ -27,3 +27,8 @@ data
 
 # Exclude runtime configuration and secrets
 conf/
+
+# Do not compile retired sources left by unpacking over an older checkout.
+src/main/java/info/trizub/clamav/webclient/web/NativeClamdtopWebSocketHandler.java
+src/main/resources/static/js/jquery-3.6.0.min.js
+**/*.class

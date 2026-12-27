@@ -72,9 +72,13 @@ docker exec "$name" /bin/sh -ec '
     test "$(id -u)" = 10001
     . /etc/os-release
     test "$ID" = alpine
+    test "${VERSION_ID%.*}" = 3.25
+    test -r /usr/share/doc/clamav/COPYING.txt
     java -XshowSettings:properties -version 2>&1 | grep -E "^[[:space:]]*java[.]specification[.]version = 21$"
     apk -v info -e "openssl>=3.5.10-r0" "libcrypto3>=3.5.10-r0" "libssl3>=3.5.10-r0" \
-        "musl>=1.2.6-r3" "libxml2>=2.15.4-r0" "libxml2-16>=2.15.4-r0" "libmspack>=0.12_alpha-r0" \
+        "busybox>=1.38.0-r13" "busybox-binsh>=1.38.0-r13" "ssl_client>=1.38.0-r13" \
+        "curl>=8.24.0-r0" "libcurl>=8.24.0-r0" "musl>=1.2.6-r7" "musl-utils>=1.2.6-r7" \
+        "libxml2>=2.15.4-r0" "libxml2-16>=2.15.4-r0" "libmspack>=0.12_alpha-r0" \
         "libfontenc>=1.1.10-r0" "clamav-libs>=1.4.7-r0"
     for package in coreutils dash dpkg gnupg libexpat shadow tar wget; do
         if apk info -e "$package" >/dev/null 2>&1; then

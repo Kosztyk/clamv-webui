@@ -154,7 +154,7 @@ public final class ConfigurationEngine {
         "pendingRestart",
         pending,
         "databaseChoiceRequired",
-        store.requiresDatabaseChoice(selected.get("spring.datasource.url")));
+        store.requiresDatabaseChoice(selected.get(ConfigurationStore.DATABASE_URL)));
   }
 
   private static String display(ConfigurationSetting field, String value) {
@@ -198,8 +198,8 @@ public final class ConfigurationEngine {
       String value = ConfigurationCatalog.validate(field, entry.getValue());
       if (!field.secret()
           && Objects.equals(before.get(field.key()), value)
-          && !(field.key().equals("spring.datasource.url") && store.requiresDatabaseChoice(value)))
-        continue;
+          && !(field.key().equals(ConfigurationStore.DATABASE_URL)
+              && store.requiresDatabaseChoice(value))) continue;
       requireEditable(field);
       changes.put(field.key(), value);
       after.put(field.key(), value);
@@ -322,18 +322,17 @@ public final class ConfigurationEngine {
           "Confirm the database backup and connection change before applying");
     for (String key : review.changes().keySet()) requireEditable(ConfigurationCatalog.get(key));
     for (String key : review.clearSecrets()) requireEditable(ConfigurationCatalog.get(key));
-    Map<String, String> approved = draftValues(review);
-    // Record the approved database before the atomic configuration commit. A
-    // failed commit still retains the old selection and cannot cause fallback.
-    var saved =
-        store.save(
-            review.version(),
-            review.changes(),
-            review.clearSecrets(),
-            true,
-            actor,
-            review.databaseChange() ? approved.get("spring.datasource.url") : null);
-    return saved;
+    draftValues(review); // Refresh revision and validate all provider secrets before committing.
+    // Acknowledging a pool, password or Flyway edit does not select a database.
+    return store.save(
+        review.version(),
+        review.changes(),
+        review.clearSecrets(),
+        true,
+        actor,
+        review.databaseChange()
+            && acknowledged
+            && review.changes().containsKey(ConfigurationStore.DATABASE_URL));
   }
 
   public boolean locked(String key) {

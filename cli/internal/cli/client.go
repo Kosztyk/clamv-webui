@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,12 +21,14 @@ import (
 )
 
 const maxResponse = 8 * 1024 * 1024
+const maxConcurrentCalls = 4
 
 type apiClient struct {
-	base    string
-	auth    credential
-	http    *http.Client
-	version string
+	base          string
+	auth          credential
+	http          *http.Client
+	version       string
+	basicSessions chan *http.Client
 }
 
 func newClient(base string, auth credential, caFile string, timeout time.Duration, transport http.RoundTripper, versions ...string) (*apiClient, error) {
@@ -39,8 +42,8 @@ func newClient(base string, auth credential, caFile string, timeout time.Duratio
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 		if caFile != "" {
-			pem, err := os.ReadFile(caFile)
-			if err != nil || len(pem) > 2*1024*1024 {
+			pem, _, err := readLimitedFile(caFile, 2*1024*1024)
+			if err != nil {
 				return nil, usage("cannot read CA certificate file")
 			}
 			roots, err := x509.SystemCertPool()
@@ -54,26 +57,44 @@ func newClient(base string, auth credential, caFile string, timeout time.Duratio
 		}
 		transport = tr
 	}
-	jar, _ := cookiejar.New(nil)
 	version := "development"
 	if len(versions) != 0 && versions[0] != "" {
 		version = versions[0]
 	}
-	return &apiClient{base: base, auth: auth, version: version, http: &http.Client{
-		Transport: transport, Timeout: timeout, Jar: jar,
+	client := &apiClient{base: base, auth: auth, version: version, http: &http.Client{
+		Transport: transport, Timeout: timeout,
 		// No redirect may forward authentication or replay a scan submission.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	}}
+	if auth.mode() == "basic" {
+		// Each in-flight CSRF fetch and write needs its own session cookie. Reuse
+		// those sessions across calls without sharing cookies with Bearer requests.
+		client.basicSessions = make(chan *http.Client, maxConcurrentCalls)
+		for range cap(client.basicSessions) {
+			session := *client.http
+			session.Jar, _ = cookiejar.New(nil)
+			client.basicSessions <- &session
+		}
+	}
+	return client, nil
 }
 
 func (c *apiClient) close() { c.http.CloseIdleConnections() }
 
-func (c *apiClient) request(ctx context.Context, method, path string, query url.Values, body io.Reader, contentType string, out any, acceptUnavailable bool) error {
+// A value receiver keeps the borrowed HTTP session local to this request.
+func (c apiClient) request(ctx context.Context, method, path string, query url.Values, body io.Reader, contentType string, out any, acceptUnavailable bool) error {
 	var csrf struct {
 		Token  string `json:"token"`
 		Header string `json:"headerName"`
 	}
 	if method != http.MethodGet && c.auth.mode() == "basic" {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case session := <-c.basicSessions:
+			defer func() { c.basicSessions <- session }()
+			c.http = session
+		}
 		if err := c.request(ctx, http.MethodGet, "/csrf", nil, nil, "", &csrf, false); err != nil {
 			return err
 		}
@@ -81,7 +102,10 @@ func (c *apiClient) request(ctx context.Context, method, path string, query url.
 			return fmt.Errorf("server returned an invalid CSRF response")
 		}
 	}
-	u, _ := url.Parse(c.base + "/api/v1" + path)
+	u, err := url.Parse(c.base + "/api/v1" + path)
+	if err != nil {
+		return fmt.Errorf("cannot construct API request")
+	}
 	u.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
@@ -124,10 +148,38 @@ func (c *apiClient) request(ctx context.Context, method, path string, query url.
 			return fmt.Errorf("API returned HTTP %d (%s)", response.StatusCode, problem.Error)
 		}
 	}
-	if out != nil && json.Unmarshal(data, out) != nil {
+	if out != nil && (bytes.Equal(bytes.TrimSpace(data), []byte("null")) || json.Unmarshal(data, out) != nil) {
 		return fmt.Errorf("server returned invalid JSON; check the server URL and API version")
 	}
 	return nil
+}
+
+func (c *apiClient) healthReport(ctx context.Context, endpoint int64) (healthReport, error) {
+	var report healthReport
+	query := endpointQuery(globals{Endpoint: endpoint})
+	if err := c.request(ctx, "GET", "/health/clamd", query, nil, "", &report.Health, true); err != nil {
+		return report, err
+	}
+	err := c.request(ctx, "GET", "/metrics/clamd", query, nil, "", &report.Metrics, false)
+	return report, err
+}
+
+func (c *apiClient) submitPath(ctx context.Context, path string, endpoint int64) (string, error) {
+	body := map[string]any{"path": path}
+	if endpoint > 0 {
+		body["endpointId"] = endpoint
+	}
+	data, _ := json.Marshal(body)
+	var result struct {
+		JobID string `json:"jobId"`
+	}
+	if err := c.request(ctx, "POST", "/scans/paths", nil, bytes.NewReader(data), "application/json", &result, false); err != nil {
+		return "", err
+	}
+	if validJobID(result.JobID) != nil {
+		return "", fmt.Errorf("server returned an invalid job ID")
+	}
+	return result.JobID, nil
 }
 
 func (c *apiClient) upload(ctx context.Context, paths []string, endpoint int64) (submitted, error) {
@@ -204,8 +256,15 @@ func (c *apiClient) uploadOpened(ctx context.Context, files []*os.File, endpoint
 	if writeErr != nil {
 		return result, fmt.Errorf("could not stream the complete upload")
 	}
-	if result.Created < 1 || len(result.JobIDs) != result.Created {
+	if result.Created < 1 || result.Created != len(files) || len(result.JobIDs) != result.Created {
 		return result, fmt.Errorf("server returned an invalid upload submission")
+	}
+	seen := make(map[string]bool, result.Created)
+	for _, id := range result.JobIDs {
+		if validJobID(id) != nil || seen[id] {
+			return result, fmt.Errorf("server returned an invalid or duplicate upload job ID")
+		}
+		seen[id] = true
 	}
 	return result, nil
 }

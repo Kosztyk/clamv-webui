@@ -25,6 +25,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
@@ -159,6 +160,27 @@ class SessionRevocationIntegrationTest {
     users.markLogin(victim.getUsername());
     users.updateAccess(victim.getId(), VIEWER, true);
     accepted(session);
+  }
+
+  @Test
+  void delayedLoginTimestampPreservesConcurrentAccountChanges() {
+    var victim = account(VIEWER);
+    var independent = new TransactionTemplate(transactions);
+    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            tx -> {
+              users.markLogin(victim.getUsername());
+              independent.executeWithoutResult(
+                  change -> {
+                    users.resetPassword(victim.getId(), NEW_PASSWORD);
+                    users.updateAccess(victim.getId(), VIEWER, false);
+                  });
+            });
+    var stored = accounts.findById(victim.getId()).orElseThrow();
+    assertThat(stored.getLastLoginAt()).isNotNull();
+    assertThat(stored.isEnabled()).isFalse();
+    assertThat(encoder.matches(NEW_PASSWORD, stored.getPasswordHash())).isTrue();
   }
 
   @Test

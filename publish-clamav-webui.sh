@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 export GIT_PAGER=cat GH_PAGER=cat PAGER=cat GH_HOST=github.com
-publish_version=2.1.1
+publish_version=2.1.2
 publish_prefix="clamav-webui-v$publish_version"
 publish_work=''
 publish_mode=push
@@ -229,7 +229,7 @@ read -r publish_login publish_user_id <<< "$publish_identity"
 [[ "$publish_login" =~ ^[A-Za-z0-9-]+$ && "$publish_user_id" =~ ^[0-9]+$ ]] || publish_die 'Cannot determine the authenticated GitHub identity.'
 git config --local user.name "$publish_login"
 git config --local user.email "${publish_user_id}+${publish_login}@users.noreply.github.com"
-publish_title="ClamAV Web UI v$publish_version — scanner and dependency updates"
+publish_title="ClamAV Web UI v$publish_version — Spring Boot 4.2.1"
 git -c commit.gpgsign=false commit -m "$publish_title"
 publish_commit=$(git rev-parse HEAD)
 if [[ "$publish_mode" == push ]]; then
@@ -249,7 +249,7 @@ if ! git push origin "HEAD:refs/heads/$publish_branch"; then
     publish_die 'GitHub rejected the update branch. Check repository Contents and Workflows write permissions; the isolated checkout is retained.'
 fi
 cat > "$publish_work/pr-body.md" <<PUBLISH_PR_BODY
-ClamAV Web UI v$publish_version updates Spring Boot to 4.2.0, the PostgreSQL driver to 42.7.15 and the Java ClamAV client to 2.3.0. Incomplete ClamD replies now fail the scan.
+ClamAV Web UI v$publish_version updates Spring Boot to 4.2.1 and preserves the b3 fixes. The Java 21 runtime target and database schema are unchanged.
 
 Please review the [release notes](https://github.com/$publish_repo/blob/$publish_branch/DOCUMENTATION.md#doc-docs-releases-v${publish_version//./-}) and [upgrade checks](https://github.com/$publish_repo/blob/$publish_branch/DOCUMENTATION.md#doc-docs-queue-coverage-upgrade-hardening). Maven, Docker, live registry and upgrade acceptance tests must succeed before merge or release. The package excludes private infrastructure addresses and credentials.
 

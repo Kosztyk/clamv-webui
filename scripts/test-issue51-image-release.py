@@ -106,11 +106,16 @@ class ImagePolicy(unittest.TestCase):
             (image/'image-reference.json').write_text(json.dumps(im.evidence('ghcr.io/kosztyk/clamav-web-client','sha256:'+SHA,'v2.1.0-beta2',SRC)))
             (image/'oci-index.json').write_text(json.dumps(make_index()))
             for arch in ('amd64','arm64'):
-                (image/f'sbom-{arch}.cdx.json').write_text(json.dumps({'bomFormat':'CycloneDX','specVersion':'1.6','components':[{'name':'test','type':'library'}]}))
+                apk_arch = {'amd64': 'x86_64', 'arm64': 'aarch64'}[arch]
+                component = {'name': 'musl', 'type': 'library', 'version': '1.2.6-r7',
+                             'purl': f'pkg:apk/alpine/musl@1.2.6-r7?arch={apk_arch}&distro=3.25.1'}
+                (image/f'sbom-{arch}.cdx.json').write_text(json.dumps({
+                    'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'components': [component]}))
             vex_spec=importlib.util.spec_from_file_location('releasevex', ROOT/'scripts/vex_release.py')
             releasevex=importlib.util.module_from_spec(vex_spec);vex_spec.loader.exec_module(releasevex)
             (image/'CVE-2026-107891.vex.json').write_text(json.dumps(releasevex.build_document(
-                'ghcr.io/kosztyk/clamav-web-client','sha256:'+SHA,'2.1.0-beta2','2026-11-20T07:00:00Z')))
+                'ghcr.io/kosztyk/clamav-web-client','sha256:'+SHA,'2.1.0-beta2','2026-11-20T07:00:00Z',
+                versions=releasevex.verified_package_versions(image))))
             out=root/'out'
             names=assets.make_release('v2.1.0-beta2',j,cli,out,src,image)
             self.assertEqual(len(names),14)

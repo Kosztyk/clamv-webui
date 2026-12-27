@@ -44,7 +44,6 @@ public class AuthenticationSettingsService {
   private final Map<String, Map<String, String>> persisted = new HashMap<>();
   private final Map<String, Boolean> secretSaved = new HashMap<>();
   private final SecureRandom rng = new SecureRandom();
-  private volatile String lastChangeBy = "Environment";
 
   public AuthenticationSettingsService(
       JdbcTemplate jdbc, ObjectMapper json, IdentityProperties active) {
@@ -65,7 +64,7 @@ public class AuthenticationSettingsService {
   @PostConstruct
   public synchronized void load() {
     jdbc.query(
-        "SELECT provider, settings_json, encrypted_secret, updated_by FROM auth_provider_settings",
+        "SELECT provider, settings_json, encrypted_secret FROM auth_provider_settings",
         rs -> {
           String provider = rs.getString(1);
           Map<String, String> options = parse(rs.getString(2));
@@ -74,7 +73,6 @@ public class AuthenticationSettingsService {
           persisted.put(provider, Map.copyOf(options));
           secretSaved.put(provider, encrypted != null);
           apply(provider, options, secret, encrypted != null);
-          lastChangeBy = rs.getString(4);
         });
     for (String provider : List.of("ldap", "oidc"))
       if (!persisted.containsKey(provider))
@@ -142,7 +140,8 @@ public class AuthenticationSettingsService {
     // Atomic transaction per statement; only update live authentication after DB write succeeds.
     int changed =
         jdbc.update(
-            "UPDATE auth_provider_settings SET settings_json=?, encrypted_secret=?, updated_at=?, updated_by=? WHERE provider=?",
+            "UPDATE auth_provider_settings SET settings_json=?, encrypted_secret=?, updated_at=?,"
+                + " updated_by=? WHERE provider=?",
             stored,
             cipher,
             java.sql.Timestamp.from(Instant.now()),
@@ -150,7 +149,8 @@ public class AuthenticationSettingsService {
             provider);
     if (changed == 0)
       jdbc.update(
-          "INSERT INTO auth_provider_settings (provider, settings_json, encrypted_secret, updated_at, updated_by) VALUES (?,?,?,?,?)",
+          "INSERT INTO auth_provider_settings (provider, settings_json, encrypted_secret,"
+              + " updated_at, updated_by) VALUES (?,?,?,?,?)",
           provider,
           stored,
           cipher,
@@ -160,7 +160,6 @@ public class AuthenticationSettingsService {
     secretSaved.put(provider, cipher != null);
     apply(provider, normalized, effectiveSecret, cipher != null);
     if (provider.equals("ldap")) pinLdapIdentity();
-    lastChangeBy = operator;
     revision.incrementAndGet();
   }
 
@@ -197,12 +196,14 @@ public class AuthenticationSettingsService {
     if (centerManaged(provider))
       throw new IllegalArgumentException(
           provider.toUpperCase(Locale.ROOT)
-              + " is managed by Configuration Center; edit it there and apply the required restart");
+              + " is managed by Configuration Center; edit it there and apply the required"
+              + " restart");
     Map<String, String> normalized = normalize(provider, submitted);
     if (!configurationOverrides(provider, normalized).equals(normalized))
       throw new IllegalArgumentException(
           provider.toUpperCase(Locale.ROOT)
-              + " contains deployment-controlled fields; inspect their source in Configuration Center");
+              + " contains deployment-controlled fields; inspect their source in Configuration"
+              + " Center");
     return normalized;
   }
 

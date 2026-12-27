@@ -213,6 +213,36 @@ class ConfigurationSetupProtocolTest {
   }
 
   @Test
+  void recoveryKeepsStartBlockedAfterAcknowledgingOnlyPoolChanges() throws Exception {
+    store.noteExternalDatabase("jdbc:postgresql://previous-database/app");
+    assertThat(body(request("/api/view", Map.of(), true, true, null)).path("recovery").asBoolean())
+        .isTrue();
+    var reviewed =
+        request(
+            "/api/review",
+            Map.of(
+                "version",
+                "0",
+                "changes",
+                Map.of("spring.datasource.hikari.connection-timeout", "15000")),
+            true,
+            true,
+            null);
+    var saved =
+        request(
+            "/api/apply",
+            Map.of(
+                "reviewId", body(reviewed).get("reviewId").asText(), "acknowledgeDatabase", true),
+            true,
+            true,
+            null);
+    assertThat(saved.status()).isEqualTo(200);
+    assertThat(body(saved).path("view").path("databaseChoiceRequired").asBoolean()).isTrue();
+    assertThat(body(saved).path("message").asText()).contains("Restore the external connection");
+    assertThat(request("/api/start", Map.of(), true, true, null).status()).isEqualTo(400);
+  }
+
+  @Test
   void badCredentialsAreRateLimitedAndAssetsAreAllowlisted() throws Exception {
     for (int i = 0; i < 8; i++)
       assertThat(request("/api/login", Map.of("token", "wrong"), false, true, null).status())

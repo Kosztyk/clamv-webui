@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import info.trizub.clamav.webclient.config.WebhookNotificationProperties;
 import info.trizub.clamav.webclient.model.ClamdEndpoint;
 import info.trizub.clamav.webclient.repo.*;
 import info.trizub.clamav.webclient.service.*;
@@ -29,9 +28,7 @@ class Issue26AdminFormsTest {
           mock(AppUserRepository.class),
           users,
           mock(info.trizub.clamav.webclient.repo.ExternalIdentityRepository.class),
-          mock(WatchedDirectoryRepository.class),
-          mock(WebhookAddressPolicy.class),
-          mock(WebhookNotificationProperties.class));
+          mock(WatchedDirectoryRepository.class));
 
   private void defaultEndpoint() {
     ClamdEndpoint primary = new ClamdEndpoint("default", "clamav-server", 3310, Platform.UNIX);

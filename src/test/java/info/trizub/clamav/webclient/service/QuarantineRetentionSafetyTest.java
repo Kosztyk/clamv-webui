@@ -3,7 +3,6 @@ package info.trizub.clamav.webclient.service;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import info.trizub.clamav.webclient.model.QuarantineArtifact;
 import info.trizub.clamav.webclient.model.ScanJobRetentionRow;
 import info.trizub.clamav.webclient.model.ScanJobStatus;
 import info.trizub.clamav.webclient.repo.AuditEventRepository;
@@ -34,7 +33,8 @@ class QuarantineRetentionSafetyTest {
     Instant now = Instant.parse("2026-11-14T12:00:00Z");
     when(settings.jobRetentionDays()).thenReturn(1L);
     Path first = temp.resolve("already-deleted.bin");
-    Path second = Files.writeString(temp.resolve("still-quarantined.bin"), "malware");
+    Path storage = Files.createDirectory(temp.resolve("evidence"));
+    Path second = Files.writeString(storage.resolve("still-quarantined.bin"), "fixture");
     String id = "f".repeat(32);
     when(jobs.findRetentionFirst(
             eq(ScanJobStatus.FINISHED), any(Instant.class), any(Pageable.class)))
@@ -50,21 +50,23 @@ class QuarantineRetentionSafetyTest {
             any(Pageable.class)))
         .thenReturn(List.of());
     when(uploads.artifactsAbsent(null, first.toString())).thenReturn(true);
-    when(artifacts.findByJobIdOrderByIdAsc("old-job"))
+    when(artifacts.retentionDestinations(eq(List.of("old-job")), eq(""), any(Pageable.class)))
         .thenReturn(
             List.of(
-                new QuarantineArtifact(
-                    id,
-                    "old-job",
-                    temp.resolve("source").toString(),
-                    second.toString(),
-                    "[\"Malware\"]")));
+                new QuarantineArtifactRepository.Destination(id, "old-job", second.toString())));
     var service =
         new StorageRetentionService(
             settings, uploads, jobs, audits, artifacts, Clock.fixed(now, ZoneOffset.UTC));
     service.clean();
     verify(jobs, never()).deleteAllByIdInBatch(anyCollection());
     Files.delete(second);
+    // An unresolvable parent makes a stat inconclusive even when running as root.
+    Files.delete(storage);
+    Files.createSymbolicLink(storage, storage);
+    service.clean();
+    verify(jobs, never()).deleteAllByIdInBatch(anyCollection());
+    Files.delete(storage);
+    Files.createDirectory(storage);
     service.clean();
     verify(jobs).deleteAllByIdInBatch(List.of("old-job"));
   }

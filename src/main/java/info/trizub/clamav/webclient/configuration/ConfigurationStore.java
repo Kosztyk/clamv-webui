@@ -16,7 +16,14 @@ import org.springframework.core.env.Environment;
 
 /** Database-independent configuration. Credentials never enter a plaintext settings file. */
 public final class ConfigurationStore {
-  public record Snapshot(String revision, Map<String, String> values, boolean setupComplete) {
+  private static final SecureRandom RANDOM = new SecureRandom();
+
+  static final String DATABASE_URL = "spring.datasource.url";
+  private static final String DATABASE_STATE = "configuration-database-state.properties";
+  private static final String H2_APPROVAL = "_h2Approval";
+
+  public record Snapshot(
+      String revision, Map<String, String> values, boolean setupComplete, String h2Approval) {
     public Snapshot {
       values = Map.copyOf(values);
     }
@@ -110,7 +117,7 @@ public final class ConfigurationStore {
   }
 
   private Snapshot read() {
-    if (Files.notExists(file)) return new Snapshot("0", Map.of(), false);
+    if (Files.notExists(file)) return new Snapshot("0", Map.of(), false, "");
     try {
       Properties properties = AtomicPropertiesFile.loadOrCreate(file);
       if (!"1".equals(properties.getProperty("_format", "1")))
@@ -133,10 +140,12 @@ public final class ConfigurationStore {
       return new Snapshot(
           properties.getProperty("_revision", "0"),
           values,
-          Boolean.parseBoolean(properties.getProperty("_setupComplete", "false")));
+          Boolean.parseBoolean(properties.getProperty("_setupComplete", "false")),
+          properties.getProperty(H2_APPROVAL, ""));
     } catch (Exception e) {
       throw new IllegalStateException(
-          "Configuration could not be read. Restore the configuration file and its encryption key, and check conf ownership.",
+          "Configuration could not be read. Restore the configuration file and its encryption key,"
+              + " and check conf ownership.",
           e);
     }
   }
@@ -147,16 +156,16 @@ public final class ConfigurationStore {
       Set<String> clearSecrets,
       boolean complete,
       String actor) {
-    return save(expected, changes, clearSecrets, complete, actor, null);
+    return save(expected, changes, clearSecrets, complete, actor, false);
   }
 
-  public Snapshot save(
+  Snapshot save(
       String expected,
       Map<String, String> changes,
       Set<String> clearSecrets,
       boolean complete,
       String actor,
-      String approvedDatabase) {
+      boolean explicitDatabaseChoice) {
     synchronized (lock) {
       Snapshot disk = read();
       if (!disk.revision().equals(expected))
@@ -187,20 +196,29 @@ public final class ConfigurationStore {
       Set<String> changedKeys = new LinkedHashSet<>(changes.keySet());
       changedKeys.addAll(clearSecrets);
       audit(actor, "CONFIGURATION_SAVE_REQUESTED", changedKeys, "REQUESTED");
-      if (approvedDatabase != null) approveDatabase(approvedDatabase);
+      // Commit the choice and its exact URL in the same revision. Legacy sidecar
+      // approvals could survive a failed save or an unrelated pool edit.
+      String approval = disk.h2Approval();
+      if (changes.containsKey(DATABASE_URL)) {
+        String url = values.get(DATABASE_URL);
+        approval = explicitDatabaseChoice && isH2(url) ? h2Approval(url, databaseState()) : "";
+      }
+      if (!approval.isEmpty()) output.setProperty(H2_APPROVAL, approval);
+
       try {
         AtomicPropertiesFile.storeAtomic(file, output);
       } catch (Exception e) {
         throw new IllegalStateException(
             "Configuration could not be saved; check the persistent conf volume", e);
       }
-      publish(new Snapshot(nextRevision, values, complete || disk.setupComplete()));
+      publish(new Snapshot(nextRevision, values, complete || disk.setupComplete(), approval));
       try {
         audit(actor, "CONFIGURATION_SAVED", changedKeys, "SUCCESS");
       } catch (IllegalStateException e) {
         org.slf4j.LoggerFactory.getLogger(ConfigurationStore.class)
             .error(
-                "Configuration was saved, but its completion audit could not be appended. Check conf permissions.");
+                "Configuration was saved, but its completion audit could not be appended. Check"
+                    + " conf permissions.");
       }
       return snapshot;
     }
@@ -240,7 +258,7 @@ public final class ConfigurationStore {
       try {
         if (Files.notExists(tokenFile)) {
           byte[] random = new byte[32];
-          new SecureRandom().nextBytes(random);
+          RANDOM.nextBytes(random);
           privateFile(tokenFile);
           Files.writeString(
               tokenFile,
@@ -257,9 +275,9 @@ public final class ConfigurationStore {
     }
   }
 
-  private Properties databaseState(String filename) {
+  private Properties databaseState() {
     try {
-      Path path = directory().resolve(filename);
+      Path path = directory().resolve(DATABASE_STATE);
       if (Files.notExists(path)) return new Properties();
       return AtomicPropertiesFile.loadOrCreate(path);
     } catch (Exception e) {
@@ -279,48 +297,41 @@ public final class ConfigurationStore {
     }
   }
 
+  private static boolean isH2(String url) {
+    return url.strip().regionMatches(true, 0, "jdbc:h2:", 0, 8);
+  }
+
+  private static String h2Approval(String url, Properties previous) {
+    if (!"external".equals(previous.getProperty("kind"))) return "";
+    // Older state files only supplied the time of the external connection.
+    String generation = previous.getProperty("generation", previous.getProperty("at", ""));
+    return fingerprint(generation + "\n" + url);
+  }
+
   public boolean requiresDatabaseChoice(String url) {
-    if (!url.startsWith("jdbc:h2:")) return false;
-    Properties previous = databaseState("configuration-database-state.properties");
+    if (!url.isBlank() && !isH2(url)) return false;
+    Properties previous = databaseState();
     if (!"external".equals(previous.getProperty("kind"))) return false;
-    Properties approved = databaseState("configuration-database-choice.properties");
-    return !fingerprint(url).equals(approved.getProperty("fingerprint"))
-        || (previous.containsKey("generation")
-            ? !previous.getProperty("generation").equals(approved.getProperty("sourceGeneration"))
-            : Long.parseLong(approved.getProperty("at", "0"))
-                < Long.parseLong(previous.getProperty("at", "0")));
+    Snapshot current = snapshot;
+    return url.isBlank()
+        || !url.equals(current.values().get(DATABASE_URL))
+        || !h2Approval(url, previous).equals(current.h2Approval());
   }
 
   public void noteExternalDatabase(String url) {
-    if (!url.isBlank() && !url.startsWith("jdbc:h2:")) recordDatabase(url);
+    if (!url.isBlank() && !isH2(url)) recordDatabase(url);
   }
 
   public void recordDatabase(String url) {
     Properties state = new Properties();
-    state.setProperty("kind", url.startsWith("jdbc:h2:") ? "h2" : "external");
+    state.setProperty("kind", isH2(url) ? "h2" : "external");
     state.setProperty("generation", UUID.randomUUID().toString());
     state.setProperty("fingerprint", fingerprint(url));
     state.setProperty("at", Long.toString(System.currentTimeMillis()));
     try {
-      AtomicPropertiesFile.storeAtomic(
-          directory().resolve("configuration-database-state.properties"), state);
+      AtomicPropertiesFile.storeAtomic(directory().resolve(DATABASE_STATE), state);
     } catch (Exception e) {
       throw new IllegalStateException("Database selection could not be recorded", e);
-    }
-  }
-
-  public void approveDatabase(String url) {
-    Properties state = new Properties();
-    state.setProperty("fingerprint", fingerprint(url));
-    state.setProperty("at", Long.toString(System.currentTimeMillis()));
-    state.setProperty(
-        "sourceGeneration",
-        databaseState("configuration-database-state.properties").getProperty("generation", ""));
-    try {
-      AtomicPropertiesFile.storeAtomic(
-          directory().resolve("configuration-database-choice.properties"), state);
-    } catch (Exception e) {
-      throw new IllegalStateException("Database choice could not be recorded; review it again", e);
     }
   }
 
@@ -345,7 +356,7 @@ public final class ConfigurationStore {
         throw new IllegalStateException(
             "Configuration encryption key is missing; restore it from backup");
       byte[] bytes = new byte[32];
-      new SecureRandom().nextBytes(bytes);
+      RANDOM.nextBytes(bytes);
       privateFile(keyFile);
       Files.writeString(
           keyFile, Base64.getEncoder().encodeToString(bytes), StandardOpenOption.TRUNCATE_EXISTING);
@@ -358,7 +369,7 @@ public final class ConfigurationStore {
   private String encrypt(String name, String value) {
     try {
       byte[] iv = new byte[12];
-      new SecureRandom().nextBytes(iv);
+      RANDOM.nextBytes(iv);
       Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
       cipher.init(
           Cipher.ENCRYPT_MODE, new SecretKeySpec(key(true), "AES"), new GCMParameterSpec(128, iv));

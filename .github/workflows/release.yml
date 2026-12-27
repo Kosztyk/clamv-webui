@@ -540,13 +540,13 @@ jobs:
               --output "artifacts/image/sbom-$arch.cdx.json" "$IMAGE@$DIGEST"
             python3 scripts/issue51-image-release.py sbom --input "artifacts/image/sbom-$arch.cdx.json"
           done
-      - name: Generate and validate release-scoped OpenVEX for Alpine musl backport
+      - name: Generate and validate release-scoped OpenVEX for the Alpine musl fix
         env:
           IMAGE: ${{ steps.meta.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
           VERSION: ${{ needs.verify-tag.outputs.version }}
         run: |
-          python3 scripts/vex_release.py generate \
+          python3 scripts/vex_release.py generate --sbom-dir artifacts/image \
             --image "$IMAGE" --digest "$DIGEST" --version "$VERSION" \
             --output artifacts/image/CVE-2026-107891.vex.json
           python3 scripts/vex_release.py validate \

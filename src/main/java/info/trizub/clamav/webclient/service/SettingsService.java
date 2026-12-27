@@ -3,6 +3,7 @@ package info.trizub.clamav.webclient.service;
 import info.trizub.clamav.webclient.configuration.ConfigurationSource;
 import info.trizub.clamav.webclient.configuration.ConfigurationStore;
 import info.trizub.clamav.webclient.util.AtomicPropertiesFile;
+import info.trizub.clamav.webclient.util.PathPolicy;
 import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -73,58 +74,23 @@ public class SettingsService {
       migrateLegacyWebhookUrl(
           props, environment == null ? Optional.empty() : ConfigurationSource.store(environment));
 
-      /*
-       * Container environment variables must override values that may already
-       * exist in conf/clamav-web-client.properties.
-       *
-       * The old implementation used putIfAbsent(...), which meant that once
-       * the properties file contained (for example)
-       * app.upload.pathScan.enabled=true, setting
-       * CLAMAV_UPLOAD_PATH_SCAN_ENABLED=false in Docker Compose had no effect.
-       * That forced remote clamd deployments to keep attempting SCAN against a
-       * pathname that exists only in the web container.
-       */
-      // Secure defaults for new installations: uploads can be scanned over
-      // INSTREAM without exposing private files or sharing a filesystem with
-      // clamd. Preserve saved GUI settings on upgrades and honor explicit
-      // deployment overrides; never silently rewrite operator preferences.
-      applyEnvironmentOverride(UPLOAD_PATH_SCAN_ENABLED, ENV_UPLOAD_PATH_SCAN_ENABLED, "false");
-      applyEnvironmentOverride(
-          UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM, ENV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM, "true");
-
-      // Legacy endpoint defaults. These values seed a new default endpoint.
-      // Existing endpoints stored in the database continue to be managed there.
-      applyEnvironmentOverride(CLAMAV_SERVICE_HOST_PROPERTY, ENV_CLAMAV_HOST, "localhost");
-      applyEnvironmentOverride(CLAMAV_SERVICE_PORT_PROPERTY, ENV_CLAMAV_PORT, "3310");
+      // Save defaults only. resolved() applies deployment overrides at read time,
+      // preserving operator preferences when an override is later removed.
+      props.putIfAbsent(UPLOAD_PATH_SCAN_ENABLED, "false");
+      props.putIfAbsent(UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM, "true");
+      props.putIfAbsent(CLAMAV_SERVICE_HOST_PROPERTY, "localhost");
+      props.putIfAbsent(CLAMAV_SERVICE_PORT_PROPERTY, "3310");
 
       persist();
-    } catch (IOException e) {
-      log.error("Failed to init settings: {}", e.getMessage(), e);
-      props = new Properties();
+    } catch (IOException | SecurityException e) {
+      // Protected recovery prevents an unreadable policy from silently disabling quarantine
+      // or being overwritten with defaults on the next edit.
+      throw new IllegalStateException(
+          "Cannot initialize "
+              + SETTINGS_FILE
+              + ". Check file ownership and read/write permissions on the file and conf directory.",
+          e);
     }
-  }
-
-  /**
-   * Applies container configuration with the following precedence: environment variable ->
-   * persisted property -> application default.
-   */
-  private void applyEnvironmentOverride(
-      String propertyKey, String environmentVariable, String defaultValue) {
-    // Keep the saved GUI value underneath an override. Resolve deployments at read
-    // time, rather than persisting their values into the operator's settings.
-    props.putIfAbsent(propertyKey, defaultValue);
-  }
-
-  // Package-private for focused regression tests.
-  static String resolveEnvironmentOverride(
-      String environmentValue, String persistedValue, String defaultValue) {
-    if (environmentValue != null && !environmentValue.isBlank()) {
-      return environmentValue.trim();
-    }
-    if (persistedValue != null) {
-      return persistedValue;
-    }
-    return defaultValue;
   }
 
   /**
@@ -175,92 +141,6 @@ public class SettingsService {
     return p;
   }
 
-  public synchronized void updateFromMap(Map<String, String> updates) {
-    Map<String, String> centralized = new LinkedHashMap<>();
-    Set<String> clear = new LinkedHashSet<>();
-    var store =
-        environment == null
-            ? Optional.<info.trizub.clamav.webclient.configuration.ConfigurationStore>empty()
-            : info.trizub.clamav.webclient.configuration.ConfigurationSource.store(environment);
-    // No plaintext fallback for a secret if configuration encryption is down.
-    if (store.isEmpty()
-        && updates.keySet().stream()
-            .map(info.trizub.clamav.webclient.configuration.ConfigurationCatalog::find)
-            .anyMatch(field -> field.isPresent() && field.get().secret()))
-      throw new IllegalStateException("Encrypted Configuration Center is required to save secrets");
-    // Validate the entire request before changing either persistence layer.
-    for (var e : updates.entrySet()) {
-      if (e.getValue() == null) continue;
-      var field = info.trizub.clamav.webclient.configuration.ConfigurationCatalog.find(e.getKey());
-      if (field.isPresent()) {
-        info.trizub.clamav.webclient.configuration.ConfigurationCatalog.validate(
-            field.get(), e.getValue());
-        if (environment != null) {
-          var controlled =
-              info.trizub.clamav.webclient.configuration.ConfigurationSource.override(
-                  environment, field.get());
-          if (controlled.isPresent() && !controlled.get().value().equals(e.getValue().trim()))
-            throw new IllegalArgumentException(
-                field.get().label() + " is controlled by deployment configuration");
-        }
-      }
-    }
-    Properties next = new Properties();
-    next.putAll(props);
-    for (var e : updates.entrySet()) {
-      if (e.getValue() == null) continue;
-      var field = info.trizub.clamav.webclient.configuration.ConfigurationCatalog.find(e.getKey());
-      if (environment != null && field.isPresent()) {
-        var controlled =
-            info.trizub.clamav.webclient.configuration.ConfigurationSource.override(
-                environment, field.get());
-        if (controlled.isPresent()) {
-          if (!controlled.get().value().equals(e.getValue().trim()))
-            throw new IllegalArgumentException(
-                field.get().label() + " is controlled by deployment configuration");
-          continue;
-        }
-      }
-      if (store.isPresent()
-          && field.isPresent()
-          && !field.get().live()
-          && store.get().saved(e.getKey()).isPresent()) {
-        if (!resolved(e.getKey(), field.get().defaultValue()).equals(e.getValue().trim()))
-          throw new IllegalArgumentException(
-              field.get().label() + " is managed in Configuration Center");
-        continue; // Do not erase a staged startup value with the running legacy form.
-      }
-      if (store.isPresent()
-          && field.isPresent()
-          && (field.get().secret() || store.get().saved(e.getKey()).isPresent())) {
-        if (field.get().secret() && e.getValue().isBlank()) clear.add(e.getKey());
-        else centralized.put(e.getKey(), e.getValue());
-        next.remove(e.getKey());
-        continue;
-      }
-      next.setProperty(e.getKey(), e.getValue().trim());
-    }
-    if (store.isPresent() && (!centralized.isEmpty() || !clear.isEmpty()))
-      store
-          .get()
-          .save(store.get().snapshot().revision(), centralized, clear, false, "legacy-settings");
-    props = next;
-    persist();
-  }
-
-  public Set<String> readOnlyKeys() {
-    Set<String> keys = new LinkedHashSet<>();
-    if (environment == null) return keys;
-    var store = info.trizub.clamav.webclient.configuration.ConfigurationSource.store(environment);
-    for (var field : info.trizub.clamav.webclient.configuration.ConfigurationCatalog.all())
-      if (info.trizub.clamav.webclient.configuration.ConfigurationSource.override(
-                  environment, field)
-              .isPresent()
-          || !field.live() && store.flatMap(s -> s.saved(field.key())).isPresent())
-        keys.add(field.key());
-    return keys;
-  }
-
   private String resolved(String key, String fallback) {
     if (environment != null) {
       var field = info.trizub.clamav.webclient.configuration.ConfigurationCatalog.find(key);
@@ -277,11 +157,10 @@ public class SettingsService {
     } else {
       String alias =
           switch (key) {
-            case "app.upload.pathScan.enabled" -> ENV_UPLOAD_PATH_SCAN_ENABLED;
-            case "app.upload.pathScan.fallbackToInstream" ->
-                ENV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM;
-            case "clamav.service.host" -> ENV_CLAMAV_HOST;
-            case "clamav.service.port" -> ENV_CLAMAV_PORT;
+            case UPLOAD_PATH_SCAN_ENABLED -> ENV_UPLOAD_PATH_SCAN_ENABLED;
+            case UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM -> ENV_UPLOAD_PATH_SCAN_FALLBACK_TO_INSTREAM;
+            case CLAMAV_SERVICE_HOST_PROPERTY -> ENV_CLAMAV_HOST;
+            case CLAMAV_SERVICE_PORT_PROPERTY -> ENV_CLAMAV_PORT;
             default -> "";
           };
       String value = alias.isBlank() ? null : System.getenv(alias);
@@ -295,9 +174,7 @@ public class SettingsService {
     return Arrays.stream(raw.split(","))
         .map(String::trim)
         .filter(s -> !s.isBlank())
-        .map(Paths::get)
-        .map(Path::toAbsolutePath)
-        .map(Path::normalize)
+        .map(PathPolicy::normalize)
         .collect(Collectors.toList());
   }
 

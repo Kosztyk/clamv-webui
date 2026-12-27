@@ -2,18 +2,15 @@ package info.trizub.clamav.webclient.web;
 
 import info.trizub.clamav.webclient.config.ClamdConfigurationObserver;
 import info.trizub.clamav.webclient.metrics.ClamdMetricsCollector;
-import info.trizub.clamav.webclient.service.AuditService;
 import info.trizub.clamav.webclient.service.EndpointService;
 import info.trizub.clamav.webclient.service.IntegrationSettingsService;
 import info.trizub.clamav.webclient.service.SettingsService;
 import jakarta.servlet.http.*;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.bind.annotation.GetMapping;
 
 /** Admin-only inspection of mounted configuration, effective policy and sampled STATS. */
 @Controller
@@ -22,25 +19,19 @@ public class ConfigurationObserverController {
   private final ClamdMetricsCollector metrics;
   private final EndpointService endpoints;
   private final SettingsService settings;
-  private final long pollMillis;
   private final IntegrationSettingsService integrationSettings;
-  private final AuditService audit;
 
   public ConfigurationObserverController(
       ClamdConfigurationObserver observer,
       ClamdMetricsCollector metrics,
       EndpointService endpoints,
       SettingsService settings,
-      @Value("${clamav.config.poll-ms:30000}") long pollMillis,
-      IntegrationSettingsService integrationSettings,
-      AuditService audit) {
+      IntegrationSettingsService integrationSettings) {
     this.observer = observer;
     this.metrics = metrics;
     this.endpoints = endpoints;
     this.settings = settings;
-    this.pollMillis = Math.max(1000, pollMillis);
     this.integrationSettings = integrationSettings;
-    this.audit = audit;
   }
 
   @GetMapping("/admin/configuration")

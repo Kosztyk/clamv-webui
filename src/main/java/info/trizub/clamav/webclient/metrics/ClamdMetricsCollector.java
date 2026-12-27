@@ -3,11 +3,10 @@ package info.trizub.clamav.webclient.metrics;
 import info.trizub.clamav.webclient.model.ClamdEndpoint;
 import info.trizub.clamav.webclient.service.ClamdTopService;
 import info.trizub.clamav.webclient.service.EndpointService;
+import info.trizub.clamav.webclient.util.ClamdDatabaseTimestamp;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.*;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,7 +20,6 @@ public class ClamdMetricsCollector {
   private final ClamdTopService top;
   private final State[] slots = new State[MAX_SLOTS];
   private final int maxEndpoints;
-  private final long intervalSeconds;
   private final ZoneId databaseZone;
 
   public ClamdMetricsCollector(
@@ -29,12 +27,10 @@ public class ClamdMetricsCollector {
       EndpointService endpoints,
       ClamdTopService top,
       @Value("${clamav.metrics.clamd-max-endpoints:12}") int maxEndpoints,
-      @Value("${clamav.metrics.clamd-poll-ms:30000}") long pollMillis,
       @Value("${api.v1.clamd.database-timezone:UTC}") String zone) {
     this.endpoints = endpoints;
     this.top = top;
     this.maxEndpoints = Math.min(MAX_SLOTS, Math.max(1, maxEndpoints));
-    this.intervalSeconds = Math.max(1, pollMillis / 1000);
     ZoneId parsed;
     try {
       parsed = ZoneId.of(zone);
@@ -221,18 +217,9 @@ public class ClamdMetricsCollector {
       } else {
         major = minor = patch = Double.NaN;
       }
-      dbTimestamp = Double.NaN;
-      Object timestamp = version.get("dbTime");
-      if (timestamp != null)
-        try {
-          DateTimeFormatter format =
-              DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.ENGLISH);
-          LocalDateTime local =
-              LocalDateTime.parse(timestamp.toString().replaceAll("\\s+", " ").trim(), format);
-          dbTimestamp = local.atZone(zone).toEpochSecond();
-        } catch (DateTimeParseException ignored) {
-          /* no fabricated age */
-        }
+      Instant timestamp =
+          ClamdDatabaseTimestamp.parse(Objects.toString(version.get("dbTime"), null), zone);
+      dbTimestamp = timestamp == null ? Double.NaN : timestamp.getEpochSecond();
       available = 1;
       lastSuccess = Instant.now().getEpochSecond();
     }
@@ -268,10 +255,10 @@ public class ClamdMetricsCollector {
         case "poolsTotalBytes" -> poolsTotalBytes;
         case "dbVersion" -> dbVersion;
         case "dbTimestamp" -> dbTimestamp;
-        case "dbAge" ->
-            Double.isFinite(dbTimestamp)
-                ? Math.max(0, Instant.now().getEpochSecond() - dbTimestamp)
-                : Double.NaN;
+        case "dbAge" -> {
+          double seconds = Instant.now().getEpochSecond() - dbTimestamp;
+          yield seconds >= 0 ? seconds : Double.NaN;
+        }
         case "major" -> major;
         case "minor" -> minor;
         case "patch" -> patch;

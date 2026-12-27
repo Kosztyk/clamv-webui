@@ -38,6 +38,39 @@ class ConfigurationConnectionTesterTest {
     }
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"NG\0", "NG", "N\0", "NG extra\0"})
+  void daemonTestWaitsForOneCompletePongFrame(String tail) throws Exception {
+    try (var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+        var tester = new ConfigurationConnectionTester();
+        var worker = Executors.newSingleThreadExecutor()) {
+      server.setSoTimeout(5000);
+      var peer =
+          worker.submit(
+              () -> {
+                try (var socket = server.accept()) {
+                  socket.setSoTimeout(5000);
+                  socket.setTcpNoDelay(true);
+                  byte[] request = socket.getInputStream().readNBytes(6);
+                  var output = socket.getOutputStream();
+                  output.write("PO".getBytes(StandardCharsets.US_ASCII));
+                  output.flush();
+                  Thread.sleep(100);
+                  output.write(tail.getBytes(StandardCharsets.US_ASCII));
+                  return new String(request, StandardCharsets.US_ASCII);
+                }
+              });
+      var values = new HashMap<>(ConfigurationCatalog.defaults());
+      values.put("clamav.service.host", "127.0.0.1");
+      values.put("clamav.service.port", Integer.toString(server.getLocalPort()));
+      if ("NG\0".equals(tail)) assertThat(tester.test("clamd", values)).containsEntry("ok", true);
+      else
+        assertThatThrownBy(() -> tester.test("clamd", values))
+            .isInstanceOf(IllegalArgumentException.class);
+      assertThat(peer.get(6, TimeUnit.SECONDS)).isEqualTo("zPING\0");
+    }
+  }
+
   @Test
   void hungDaemonReadIsBoundedAndErrorsDoNotExposeConnectionValues() throws Exception {
     try (var server = new ServerSocket(0);

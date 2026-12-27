@@ -150,6 +150,7 @@ public class RestApiClient {
     if (!config.apiKey.isBlank()) builder.header("X-API-Key", config.apiKey);
     if (contentType != null) builder.header("Content-Type", contentType);
     try {
+      long started = System.nanoTime();
       HttpResponse<InputStream> response =
           http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
       try (InputStream bodyStream = response.body()) {
@@ -170,7 +171,9 @@ public class RestApiClient {
         }
         if (response.headers().firstValueAsLong("Content-Length").orElse(-1L) > MAX_RESPONSE_BYTES)
           throw new ApiException(502, "REST API response exceeds the size limit");
-        byte[] boundedBody = bodyStream.readNBytes(MAX_RESPONSE_BYTES + 1);
+        byte[] boundedBody =
+            RestResponseDeadline.read(
+                started, timeout, () -> bodyStream.readNBytes(MAX_RESPONSE_BYTES + 1));
         if (boundedBody.length > MAX_RESPONSE_BYTES)
           throw new ApiException(502, "REST API response exceeds the size limit");
         JsonNode envelope = mapper.readTree(boundedBody);

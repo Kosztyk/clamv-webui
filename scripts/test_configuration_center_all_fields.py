@@ -59,7 +59,8 @@ def main():
         try:
             app.wait('/setup/');status,view=app.api('view',{})
             status,review=app.api('review',{'version':view['version'],'changes':{'clamav.service.host':'127.0.0.1','clamav.service.port':str(daemon.server_address[1]),
-                'spring.datasource.password':'SyntheticDatabasePassword456'},'acknowledgeHttp':True})
+                'spring.datasource.password':'SyntheticDatabasePassword456',
+                'server.servlet.session.cookie.secure':'false'},'acknowledgeHttp':True})
             check(status==200,'Initial database credentials can be reviewed over explicitly confirmed direct HTTP')
             check(app.api('apply',{'reviewId':review['reviewId'],'acknowledgeDatabase':True,'acknowledgeHttp':True})[0]==200,'Initial database configuration saves before startup')
             check(app.api('start',{})[0]==200,'Standalone application starts without a reverse proxy');app.wait('/login');app.login()
@@ -76,14 +77,18 @@ def main():
                 def section(definition):
                     page.get_by_role('tab',name=definition['category'],exact=True).click()
                     if definition['enableKey']:
-                        page.get_by_role('switch',name=definition['title'],exact=True).check()
+                        toggle='Trust forwarded headers' if definition['id']=='proxy' else definition['title']
+                        page.get_by_role('switch',name=toggle,exact=True).check()
                     card=page.locator('[data-section="'+definition['id']+'"]');expand=card.locator('.cc-expand')
                     if expand.get_attribute('aria-expanded')!='true':expand.click()
                     details=card.locator('details.cc-advanced')
                     if details.count() and not details.evaluate('(element)=>element.open'):details.locator('summary').click()
                     return card
                 login();center();status,view=app.admin('view');definitions={f['definition']['key']:f['definition'] for f in view['fields']}
-                check(status==200 and len(definitions)==107,'The live server exposes exactly 107 unique editable settings')
+                catalog=json.loads((ROOT/'src/main/resources/configuration-center/catalog.json').read_text())
+                keys={field['key'] for field in catalog['fields']}
+                check(status==200 and len(view['fields'])==len(keys)==128 and set(definitions)==keys,
+                      'The live server exposes all 128 unique settings from the source catalog')
                 visited=[]
                 for definition in view['sections']:
                     fields=[f for f in view['fields'] if f['definition']['section']==definition['id']]
@@ -103,13 +108,15 @@ def main():
                             control_id=control.get_attribute('id');check(card.locator('label[for="'+control_id+'"]').count()==1,'Accessible field label: '+key)
                             if field['definition']['secret']:check(control.input_value()=='','Credential is write-only: '+key)
                         visited.append(key)
-                check(len(visited)==107 and len(set(visited))==107,'Every field is reachable once across all seven categories, including conditional and advanced fields')
+                check(len(visited)==len(keys) and set(visited)==keys and len(view['categories'])==7,
+                      'Every field is reachable once across all seven categories, including conditional and advanced fields')
                 center() # Discard the inspection draft; no test configuration was saved.
                 for old in ('/admin/settings','/admin/settings/authentication'):
                     page.goto(app.base+old);expect(page).to_have_url(re.compile('/admin/configuration-center'))
                 for old in ('/admin/configuration','/admin/integrations'):
                     page.goto(app.base+old);check(page.locator('.app-content form,.app-content input,.app-content select').count()==0,'Former page has no global configuration editor: '+old)
                 center();uploads=work/'audit-uploads';quarantine=work/'audit-quarantine';scans=work/'audit-scans';scans.mkdir()
+                uploads.mkdir();quarantine.mkdir()
                 clamd=work/'clamd.conf';clamd.write_text('TCPSocket 3310\nStreamMaxLength 4096\n')
                 fresh=work/'freshclam.conf';fresh.write_text('Checks 12\nDatabaseMirror database.clamav.net\n')
                 token='SyntheticScrapeTokenForAllFieldsAudit0123456789';rest_secret='SyntheticRestApiSecret456';management_port=smoke.free_port()
@@ -156,7 +163,7 @@ def main():
                 check(fields['app.upload.maxBytes']['activeValue']=='32' and fields['app.concurrentScans']['activeValue']=='2' and fields['app.concurrentScans']['pendingRestart'],'Live scan policy activates immediately while the running worker count remains unchanged')
                 check(app.request('/actuator/prometheus',headers={'Authorization':'Bearer '+token})[0]==200,'The central Prometheus token gates real metrics immediately')
                 stored=(work/'conf/configuration-center.properties').read_text();check(all(s not in stored for s in (token,rest_secret,trust_password)),'All credentials remain encrypted in the persistent configuration file')
-                app.close();app=smoke.Application(jar,work,forwarded=False);app.wait('/audit/login');app.base+='/audit';app.login();login();center()
+                app.close();app=smoke.Application(jar,work,forwarded=False);app.wait('/audit/login');app.base+='/audit';app.login();login()
                 status,restarted=app.admin('view');active={f['definition']['key']:f for f in restarted['fields']}
                 check(status==200 and not restarted['pendingRestart'],'All staged fields activate on recreation with no false restart warnings')
                 check(all(active[k]['activeValue']==v for k,v in changes.items() if not definitions[k]['secret']),'Every saved non-secret field is active after restart')
@@ -165,6 +172,9 @@ def main():
                 check(page.locator('html').get_attribute('lang')=='fr' and page.locator('html').get_attribute('data-default-theme')=='dark','Saved default language and theme affect a browser without a personal override')
                 page.evaluate("localStorage.setItem('theme','light')");page.reload();expect(page.locator('html')).to_have_attribute('data-theme','light')
                 check(True,'A personal theme choice remains authoritative over the application default')
+                page.goto(app.base+'/setLocale?lang=en&returnTo=/dashboard')
+                expect(page.locator('html')).to_have_attribute('lang','en')
+                center()
                 request=urllib.request.Request(f'http://127.0.0.1:{management_port}/actuator/prometheus',headers={'Authorization':'Bearer '+token})
                 with urllib.request.urlopen(request,timeout=10) as response:check(response.status==200,'The saved separate management port serves token-protected metrics')
                 check(app.request('/api/v1/jobs?size=3')[0]==400 and app.request('/api/v1/jobs?size=2')[0]==200,'Saved API page size is enforced by real HTTP requests')

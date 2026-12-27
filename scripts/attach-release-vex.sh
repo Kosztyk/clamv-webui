@@ -21,6 +21,7 @@ EOF
 [[ $# -ge 1 && $# -le 2 ]] || usage
 input_ref="$1"
 version="${2:-$(python3 scripts/check-versions.py --print-version)}"
+command -v trivy >/dev/null || { echo "Trivy is required to verify the two platform SBOMs" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || { echo 'ERROR: docker CLI is required' >&2; exit 1; }
 docker scout version >/dev/null 2>&1 || { echo 'ERROR: Docker Scout CLI plugin is required' >&2; exit 1; }
 
@@ -47,7 +48,12 @@ esac
 
 mkdir -p artifacts/vex
 vex_file="artifacts/vex/CVE-2026-107891.vex.json"
-python3 scripts/vex_release.py generate --image "$repo" --digest "$digest" --version "$version" --output "$vex_file"
+sbom_dir="$(mktemp -d)"
+trap 'rm -rf "$sbom_dir"' EXIT
+for arch in amd64 arm64; do
+  trivy image --platform "linux/$arch" --format cyclonedx --output "$sbom_dir/sbom-$arch.cdx.json" "$repo@$digest"
+done
+python3 scripts/vex_release.py generate --sbom-dir "$sbom_dir" --image "$repo" --digest "$digest" --version "$version" --output "$vex_file"
 python3 scripts/vex_release.py validate --file "$vex_file" --image "$repo" --digest "$digest" --version "$version"
 
 immutable="$repo@$digest"
@@ -69,14 +75,14 @@ docker scout attestation add \
   "$attach_ref"
 
 # Scout accepts only Docker-authored VEX by default. Verify this publisher-authored
-# statement with the exact author explicitly trusted, and filter not_affected CVEs.
+# fixed statement against the immutable digest.
 docker scout cves \
   --org "$organization" \
   --vex-author "$author" \
   --only-vex-affected \
   --only-cve-id CVE-2026-107891 \
   --exit-code \
-  "registry://$input_ref"
+  "registry://$immutable"
 
 echo "Attached and verified OpenVEX via $input_ref (immutable subject: $immutable)"
 echo "Publisher-trusted verification: docker scout cves --org $organization --vex-author '$author' --only-vex-affected registry://$input_ref"

@@ -48,7 +48,7 @@ abstract class SocketClamdClient implements ClamdClient {
 
   @Override
   public void ping() throws IOException {
-    if (!"PONG".equals(command("PING", null, false).trim()))
+    if (!"PONG".equals(command("PING", null, false)))
       throw new IOException("Unexpected ClamD PING response.");
   }
 
@@ -117,6 +117,7 @@ abstract class SocketClamdClient implements ClamdClient {
 
   private static String read(WireConnection channel, long deadline, String command, boolean scan)
       throws IOException {
+    boolean ping = "PING".equals(command);
     boolean stats = "STATS".equals(command);
     boolean multi = command.startsWith("MULTISCAN ");
     boolean terminated = false;
@@ -130,6 +131,7 @@ abstract class SocketClamdClient implements ClamdClient {
       if (count < 0) {
         // MULTISCAN ends at EOF, but every verdict must have its own NUL terminator.
         if (scan && !terminated) throw new EOFException("Incomplete ClamD scan response.");
+        if (ping) throw new EOFException("Incomplete ClamD PING response.");
         break;
       }
       if (count == 0) {
@@ -148,6 +150,8 @@ abstract class SocketClamdClient implements ClamdClient {
           }
           value = '\n';
         }
+        if (ping && output.size() >= "PONG".length())
+          throw new IOException("Invalid ClamD PING response.");
         if (output.size() >= MAX_RESPONSE_BYTES)
           throw new IOException("ClamD response exceeds the size limit.");
         output.write(value);

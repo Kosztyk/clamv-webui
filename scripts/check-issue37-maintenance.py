@@ -12,7 +12,15 @@ ns={'p':'http://maven.apache.org/POM/4.0.0'}
 coords=[(e.findtext('p:groupId',namespaces=ns),e.findtext('p:artifactId',namespaces=ns)) for e in pom.findall('./p:dependencies/p:dependency',ns)]
 _, _, extraction, runtime, final = re.split(r'^FROM [^\n]+\n', D, flags=re.M)
 runtime_commands = re.sub(r'\\\n\s*', ' ', runtime)
+floors = {'busybox': '1.38.0-r13', 'busybox-binsh': '1.38.0-r13', 'ssl_client': '1.38.0-r13', 'curl': '8.24.0-r0', 'libcurl': '8.24.0-r0', 'musl': '1.2.6-r7', 'musl-utils': '1.2.6-r7'}
+smoke = (r/'scripts/issue37-smoke.sh').read_text()
 checks={
+ 'stable Alpine 3.25 runtime upgrade before version checks':
+     '/alpine/v3.25/main' in runtime and '/alpine/v3.25/community' in runtime
+     and 'apk --no-cache upgrade' in runtime
+     and runtime.index('apk --no-cache upgrade') < runtime.index('apk -v info -e'),
+ 'runtime build and container smoke cover all Scout package families':
+     all(f"'{p}>={v}'" in runtime and f'"{p}>={v}"' in smoke for p,v in floors.items()),
  'builder/runtime images are pinned by immutable full digests': len(re.findall(r'^FROM .*@sha256:[0-9a-f]{64}(?:\s|$)',D,re.M))==3,
  'runtime never installs scanner packages': 'util-linux-misc' in runtime
      and re.search(r'(?m)^\s*apk add[^\n]*\b(?:clamav-daemon|freshclam)\b', runtime_commands) is None,

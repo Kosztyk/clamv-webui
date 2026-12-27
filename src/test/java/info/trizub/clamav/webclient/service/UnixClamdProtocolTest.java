@@ -71,6 +71,24 @@ class UnixClamdProtocolTest {
   }
 
   @Test
+  void pingWaitsForTheTerminatorAcrossUnixReads() throws Exception {
+    var split =
+        new Wire("PONG\0") {
+          @Override
+          public int read(ByteBuffer bytes) {
+            if (!response.hasRemaining()) return -1;
+            bytes.put(response.get());
+            return 1;
+          }
+        };
+    split.client().ping();
+    assertThat(split.closed).isTrue();
+    var truncated = new Wire("PONG");
+    assertThatThrownBy(() -> truncated.client().ping()).isInstanceOf(EOFException.class);
+    assertThat(truncated.closed).isTrue();
+  }
+
+  @Test
   void streamUsesNetworkByteOrderChunksAndZeroLengthEndMarker() throws Exception {
     byte[] payload = new byte[100_000];
     Arrays.fill(payload, (byte) 65);

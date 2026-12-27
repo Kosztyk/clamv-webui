@@ -267,6 +267,68 @@ class ScanExecutionShutdownLifecycleTest {
     }
   }
 
+  @Test
+  void stalledClaimCannotBlockAdmissionOrTheShutdownCallback() throws Exception {
+    SettingsService settings = mock(SettingsService.class);
+    when(settings.concurrentScans()).thenReturn(1);
+    ScanJobRepository db = mock(ScanJobRepository.class);
+    ClamavClientProvider provider = mock(ClamavClientProvider.class);
+    ScanJob job = upload("stalled", tempDir.resolve("stalled.bin"));
+    when(db.findById(job.getId())).thenReturn(Optional.of(job));
+    CountDownLatch claimStarted = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch stopped = new CountDownLatch(1);
+    when(db.claimQueued(
+            eq(job.getId()),
+            eq(ScanJobStatus.QUEUED),
+            eq(ScanJobStatus.RUNNING),
+            any(Instant.class)))
+        .thenAnswer(
+            inv -> {
+              claimStarted.countDown();
+              // Deliberately model a driver that ignores interruption until its query returns.
+              while (true) {
+                try {
+                  if (!release.await(10, TimeUnit.SECONDS))
+                    throw new AssertionError("fixture timeout");
+                  return 1;
+                } catch (InterruptedException ignored) {
+                  // Hold the claim across both wait periods.
+                }
+              }
+            });
+    ScanExecutionService service = worker(settings, db, provider, mock(UploadStorageService.class));
+    ReflectionTestUtils.setField(service, "shutdownGraceSeconds", 0);
+    ReflectionTestUtils.setField(service, "shutdownForceSeconds", 0);
+    service.init();
+    Thread closer = new Thread(() -> service.stop(stopped::countDown), "shutdown");
+    Thread sender = new Thread(() -> service.enqueue("extra"), "submit");
+    ThreadPoolExecutor pool =
+        (ThreadPoolExecutor) ReflectionTestUtils.getField(service, "executor");
+    try {
+      service.enqueue(job.getId());
+      assertThat(claimStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      sender.start();
+      sender.join(2000);
+      assertThat(sender.isAlive()).isFalse();
+      assertThat(pool.getQueue()).hasSize(1);
+      closer.start();
+      assertThat(stopped.await(2, TimeUnit.SECONDS)).isTrue();
+      assertThat(service.acceptingWork()).isFalse();
+      assertThat(pool.isShutdown()).isTrue();
+      assertThat(service.isLocallyInFlight(job.getId())).isTrue();
+    } finally {
+      release.countDown();
+      closer.join(5000);
+      sender.join(5000);
+      service.stop();
+    }
+    assertThat(pool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+    verifyNoInteractions(provider);
+    verify(db, never()).findById("extra");
+    verify(db, never()).save(any(ScanJob.class));
+  }
+
   private static ScanJob upload(String id, Path path) throws IOException {
     Files.writeString(path, "scan-fixture");
     ScanJob job = new ScanJob();

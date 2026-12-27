@@ -1,12 +1,40 @@
-# ClamAV Web UI v2.1.1
+# ClamAV Web UI v2.1.2
 
 ClamAV Web UI lets you scan files, monitor ClamD and investigate detections from a browser. Use it with an existing ClamD endpoint or start a separate scanner alongside the Web UI. Automate scans with the versioned API, [clamctl](DOCUMENTATION.md#doc-cli-readme) or [MCP](DOCUMENTATION.md#doc-docs-mcp).
 
-[Release and downloads](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) · [Release notes](DOCUMENTATION.md#doc-docs-releases-v2-1-1) · [Changelog](DOCUMENTATION.md#doc-changelog) · [User and administrator guide](DOCUMENTATION.md#doc-docs-complete-user-guide)
+[Download v2.1.2](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2) · [Release notes](DOCUMENTATION.md#doc-docs-releases-v2-1-2) · [Changelog](DOCUMENTATION.md#doc-changelog) · [User and administrator guide](DOCUMENTATION.md#doc-docs-complete-user-guide)
 
 [Documentation](DOCUMENTATION.md) · [Security policy](DOCUMENTATION.md#doc-security) · [Pull request checklist](DOCUMENTATION.md#doc-github-pull-request-template)
 
-## What's new in 2.1.1
+## Build v2.1.2 with your existing deployment
+
+The application, CLI, OpenAPI definition and image label use version `2.1.2`. These commands build a local image tagged `v2.1.2`. The GitHub release includes source, a server JAR and standalone CLI downloads. Building the Docker image requires access to base images and build dependencies.
+
+Extract the ZIP into a **fresh build directory** away from the running deployment. Preserve the existing Compose file, environment, database, configuration, keys and data directories. Build from the extracted directory.
+
+```sh
+sha256sum -c SOURCE_MANIFEST.sha256
+docker build -t kosztyk/clamav-web-client:v2.1.2 .
+docker image inspect kosztyk/clamav-web-client:v2.1.2 --format '{{.Id}} {{.Config.User}}'
+```
+
+### Changes in v2.1.2
+
+- Spring Boot 4.2.1 brings Spring Framework 7.1.1, Spring Security 7.2.1, Spring LDAP 4.2.1, Hibernate 7.4.18.Final and Logback 1.6.8.
+- Scan results keep positive detections when a report is incomplete. CLI and MCP clients retain available job evidence and isolate concurrent sessions.
+- Upgrades from v2.1.1 keep the Java 21 runtime, database schema and existing Compose configuration. The application user (UID 10001) needs write access to the mounted configuration directory to record the selected database.
+
+### Scanning, configuration and security fixes
+
+- **Detection recovery (F01, F04)** preserves a positive verdict if the detailed write fails. A private zero-byte marker under `data/scan-recovery` protects the job until the verdict commits. Keep that directory with the rest of the persistent data. Simultaneous loss of the database and marker storage can defeat recovery across a restart. Recovered uploads are removed only after checking ownership, content and quarantine paths.
+- **REST (F02, F05, F06)** uses the same server outcome for summaries and reports. The body shares the request deadline. Partial upstream pages are identified so a short result cannot imply complete history.
+- **Database selection (F03)** requires explicit approval for local H2 when a previous external connection is missing. Restore an existing external connection before starting. An unfinished switch to H2 approved under b2 may require a new confirmation. No database migration or Compose changes are required for an existing PostgreSQL connection.
+- **CLI and connection tests (F07, F08)** preserve completed detections and unconfirmed IDs when a batch wait fails. The admin connection check accepts PONG responses split across multiple reads.
+- **Container (F09, F10)** cleans the build, filters known retired inputs and checks the JAR inventory. The entrypoint moves an existing JVM truststore password to the dedicated application setting before Java can print the option. This protects future startup output. Docker environment metadata and earlier logs may still contain the value. Restrict access and rotate any exposed sensitive or reused credential.
+- **Lifecycle and retention (F11, F12)** bound database claims, keep blocking SQL outside the scheduler lock, and check quarantine destinations in pages. Uncertain filesystem status preserves history.
+- **Maintenance (F13)** removes unused legacy settings writers, view constants and controller dependencies. Migration of old webhook secrets remains supported.
+
+## Previous stable changes in 2.1.1
 
 - **Scanning** in the default Compose deployment uses a digest-pinned ClamAV 1.5.5 image for Linux amd64. The Web UI uses ClamAV client 2.3.0 and rejects incomplete or malformed scan replies over TCP and Unix sockets. A failed scan cannot establish that a file is clean.
 - **OIDC sign-in** requires a valid provider issuer and subject. If you use single sign-on, check that the configured issuer exactly matches the provider's discovery metadata.
@@ -15,15 +43,15 @@ ClamAV Web UI lets you scan files, monitor ClamD and investigate detections from
 
 **Application version:** set only in [`pom.xml`](pom.xml). The server, OpenAPI definition and CLI build read that version. Use `python3 scripts/check-versions.py` to verify consistency.
 
-**Source builds after v2.1.1** include embedded Tomcat 11.0.30 with the fix for [CVE-2026-118028](https://github.com/advisories/GHSA-hjgg-fgrg-v37h). The original v2.1.1 downloads predate this change. See the [unreleased changes](DOCUMENTATION.md#doc-changelog).
+**ClamAV Web UI v2.1.2** includes embedded Tomcat 11.0.30 with the fix for [CVE-2026-118028](https://github.com/advisories/GHSA-hjgg-fgrg-v37h). The original v2.1.1 downloads predate this change. See the [changelog](DOCUMENTATION.md#doc-changelog).
 
 ## Quick start with the bundled scanner
 
-Use a fresh directory on a Linux amd64 Docker host with Compose v2. From the directory containing the downloaded ZIP, run the following commands. For a Git checkout of `v2.1.1`, start at the `sudo install` command in the repository root. Building from source needs access to container images and build dependencies.
+Use a fresh directory on a Linux amd64 Docker host with Compose v2. From the directory containing the downloaded ZIP, run the following commands. For a Git checkout of `v2.1.2`, start at the `sudo install` command in the repository root. Building from source needs access to container images and build dependencies.
 
 ```bash
-unzip clamav-webui-v2.1.1-full-source.zip
-cd clamav-webui-v2.1.1
+unzip clamav-webui-v2.1.2-full-source.zip
+cd clamav-webui-v2.1.2
 sha256sum -c SOURCE_MANIFEST.sha256
 sudo install -d -o 10001 -g 10001 -m 0700 conf data
 docker compose -f docker-compose.yml up -d --build
@@ -65,7 +93,7 @@ After restart, verify login, saved endpoints and job history. Test the scan mode
 |---|---|---|
 | Local build with bundled ClamD | [`docker-compose.yml`](docker-compose.yml) | Loopback port 8081, local bind mounts, INSTREAM |
 | Existing ClamD with GUI-managed settings | [`docker-compose.minimal.yaml`](docker-compose.minimal.yaml) | Host port 8080, named volumes, local Web UI image |
-| Verified GHCR image with an existing ClamD | [`docker-compose.ghcr.yml`](docker-compose.ghcr.yml) | Set `CLAMAV_WEBUI_RELEASE_VERSION=2.1.1` and `CLAMAV_HOST` after [verifying the image](DOCUMENTATION.md#doc-docs-issue51-signed-ghcr-release) |
+| Verified GHCR image with an existing ClamD | [`docker-compose.ghcr.yml`](docker-compose.ghcr.yml) | If you use a separately published image, set `CLAMAV_WEBUI_RELEASE_VERSION` and `CLAMAV_HOST` after [verifying the image](DOCUMENTATION.md#doc-docs-issue51-signed-ghcr-release) |
 | New H2 with bundled ClamD | [`standalone-h2.yaml`](examples/compose/standalone-h2.yaml) | Safe initial setup; loopback UI, INSTREAM |
 | Remote ClamD + external PostgreSQL | [`remote-clamd-postgres.yaml`](examples/compose/remote-clamd-postgres.yaml) | Create DB beforehand; private `.env` |
 | Native path scans and watched directories | [`shared-paths.override.yaml`](examples/compose/shared-paths.override.yaml) | Shared absolute mount paths, approved roots |
@@ -234,6 +262,7 @@ The [standalone H2 and bundled ClamD example](examples/compose/standalone-h2.yam
 ## Persistence and security essentials
 
 - The Web UI image runs as **UID/GID `10001:10001`**. Existing bind-mounted `conf` and `data` folders must be writable by that identity before upgrading. See [non-root deployment and permission migration](DOCUMENTATION.md#doc-docs-non-root-container), including Docker Desktop, named volumes, Unix sockets and Kubernetes examples.
+- On Linux, the application user must own `conf/clamav-web-client.properties` so it can set mode `0600`. A missing file is created automatically. If the file cannot be initialized, normal startup stops and protected recovery at `/setup/` reports HTTP 503 on the liveness endpoint. Check the file owner and write access to the parent directory, correct the mount or permissions, then restart the Web UI. Keep the existing file to preserve your settings.
 - Preserve `./conf` (settings and encrypted identity key), `./data` (uploads, quarantine and default H2 database), and your external SQL backups together. Do **not** run `docker compose down -v` as an upgrade procedure.
 - H2 is for **one** instance. PostgreSQL/MySQL/MariaDB are supported as database backends, **not** as multi-replica HA for this app. Flyway runs versioned migrations and Hibernate validates; **never enable auto-baselining for an unreviewed existing DB**.
 - ClamD TCP 3310 is normally unauthenticated; never publish it to the internet. Browser authentication and API tokens do **not** secure ClamD's raw TCP port.
@@ -274,7 +303,7 @@ The Dockerfile uses Maven 3.10.2 and JDK 25 LTS to build for Java 21. The Web UI
 The archive includes [publish-clamav-webui.sh](publish-clamav-webui.sh) and a SHA-256 manifest. The script verifies every source file, prepares an isolated clone, commits the complete source snapshot and pushes normally. It retains Git history and never force-pushes. If the default branch requires review, it publishes an update branch and opens a pull request. Git's pager is disabled, so file summaries do not pause at `:`.
 
 ```bash
-bash publish-clamav-webui.sh /path/to/clamav-webui-v2.1.1-full-source.zip OWNER/REPOSITORY
+bash publish-clamav-webui.sh /path/to/clamav-webui-v2.1.2-full-source.zip OWNER/REPOSITORY
 ```
 
 Replace `OWNER/REPOSITORY` with the repository you intend to update. On macOS and Linux, the script uses an installed GitHub CLI or downloads a pinned official binary and verifies its SHA-256 digest. It prompts for browser authentication only if needed. `--check` validates the archive offline; `--dry-run` prepares the update without pushing. Read [the publishing guide](DOCUMENTATION.md#doc-docs-publishing) for exact commands, required workflow permissions, protected branches and what the full-source update replaces. This publishes source only; Docker images and GitHub releases are separate operations.
@@ -313,7 +342,7 @@ with required reviewers before enabling the
 `RELEASE_PUBLICATION_ENABLED=true` repository Actions variable. See
 [issue #49 release instructions](DOCUMENTATION.md#doc-docs-issue49-verified-release-pipeline).
 
-Release tags must be `v` plus the version read from `pom.xml`. For this release the tag is **`v2.1.1`**. For a new release, update the POM and release documentation, merge to `main` and wait for a green `gate` before creating the matching tag.
+Release tags use `v` plus the version from `pom.xml`. For this release the tag is **`v2.1.2`**. For a future release, update the POM and release documentation, merge to `main` and wait for a green `gate` before creating the matching tag.
 
 ### Issue #51 — signed, scanned GitHub Container Registry images
 
@@ -323,7 +352,7 @@ HIGH/CRITICAL scans, Sigstore keyless signing and **published-digest**
 non-root/EICAR smoke tests succeed. Stable releases carry `X.Y.Z`, `X.Y`,
 and `latest`; prereleases carry **only** their exact version. All signatures,
 CycloneDX SBOMs, BuildKit provenance, the digest-scoped OpenVEX assessment for
-Alpine's `CVE-2026-107891` backport, and release artifact checksums are checked
+the Alpine `CVE-2026-107891` fix, and release artifact checksums are checked
 before a GitHub release can be drafted. No production upgrade is performed
 automatically.
 
@@ -331,11 +360,12 @@ See [the complete signed-image guide](DOCUMENTATION.md#doc-docs-issue51-signed-g
 [the CVE-2026-107891 VEX guide](DOCUMENTATION.md#doc-docs-vex-cve-2026-107891), and
 [the GHCR Compose example](docker-compose.ghcr.yml) for verification, package
 visibility, rollout and rollback instructions. The existing local Compose
-development build remains supported. Docker Hub remains a separate publication
-path; use `scripts/attach-release-vex.sh` after pushing the corresponding Docker
-Hub image if that registry is used. Docker Scout trusts only Docker-authored VEX
-by default, so verification of this publisher-authored statement must explicitly
-accept `https://github.com/Kosztyk/clamv-webui`; see the VEX guide.
+development build remains supported.
+
+The Web UI runtime uses Alpine 3.25 with signed updates for curl, BusyBox
+and musl. Scan each local image before pushing it. For multi-platform releases,
+the evidence helper reads the installed musl revision from each platform's
+Trivy SBOM. The single-platform beta can be scanned directly without VEX.
 
 ### Issue #52 — CI security scanning (Java/JS/Go, dependencies, image, secrets, lint)
 
@@ -362,7 +392,7 @@ security settings; a maintainer must turn on private vulnerability reporting.
 
 ### Upgrade-path release protection (issue #57)
 
-The unified CI and tag-triggered release workflow upgrade the **most recently published eligible earlier version** (`v2.1.0` for the `v2.1.1` release) to the candidate against persisted H2 and PostgreSQL state. The tests verify retained users, roles, API tokens, endpoints, scan jobs, LDAP/OIDC ciphertext, and `conf/` encryption keys. Both upgrade jobs must pass before automated GHCR promotion or draft creation. A frozen V4 H2 fixture also checks the candidate's Flyway migrations in the Java suite. See [the database upgrade gate](DOCUMENTATION.md#doc-docs-issue57-upgrade-path-gate) and [release runbook](DOCUMENTATION.md#doc-release).
+The unified CI and tag-triggered release workflow upgrade the **most recently published eligible earlier version** (`v2.1.1` for the `v2.1.2` release) to the candidate against persisted H2 and PostgreSQL state. The tests verify retained users, roles, API tokens, endpoints, scan jobs, LDAP/OIDC ciphertext, and `conf/` encryption keys. Both upgrade jobs must pass before automated GHCR promotion or draft creation. A frozen V4 H2 fixture also checks the candidate's Flyway migrations in the Java suite. See [the database upgrade gate](DOCUMENTATION.md#doc-docs-issue57-upgrade-path-gate) and [release runbook](DOCUMENTATION.md#doc-release).
 
 
 ### Full-source review (November 2026)

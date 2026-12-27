@@ -31,7 +31,11 @@ assert_case('example contains no webhook credential line', 'app.webhook.url=' no
 assert_case('webhook URL is cataloged as encrypted secret', '?encrypt(' in ''.join(encoder.split()) and 'app.webhook.url' in (root/'src/main/resources/configuration-center/catalog.json').read_text())
 assert_case('legacy plaintext is migrated and removed',
             'migrateLegacyWebhookUrl(props' in ''.join(settings.split()) and 'legacy.remove(WEBHOOK_URL)' in settings)
-assert_case('no plaintext fallback when secret store unavailable', 'Encrypted Configuration Center is required to save secrets' in settings)
+migration = ''.join(settings.split()).split('staticvoidmigrateLegacyWebhookUrl(',1)[1].split('publicsynchronizedvoidpersist()',1)[0]
+assert_case('no plaintext fallback when secret store unavailable',
+            'encryptedStore.orElseThrow(' in migration and 'destination.save(' in migration
+            and migration.index('encryptedStore.orElseThrow(') < migration.index('destination.save(') < migration.index('legacy.remove(WEBHOOK_URL)')
+            and 'updateFromMap(' not in settings and 'readOnlyKeys(' not in settings)
 assert_case('persist removes URL before writing legacy file', 'props.remove(WEBHOOK_URL);' in settings)
 assert_case('publisher rejects tracked runtime config', 'git ls-files --error-unmatch conf/clamav-web-client.properties' in publish)
 assert_case('source auditor disallows shipping runtime config', "'clamav-web-client.properties'" in audit)

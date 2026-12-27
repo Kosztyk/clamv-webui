@@ -33,7 +33,7 @@ class ClamdMetricsCollectorTest {
       var endpoint = endpoint();
       when(endpoints.all()).thenReturn(List.of(endpoint));
       when(top.snapshot(1L)).thenReturn(ClamdTelemetryFixture.snapshot());
-      var collector = new ClamdMetricsCollector(registry, endpoints, top, 12, 30000, "UTC");
+      var collector = new ClamdMetricsCollector(registry, endpoints, top, 12, "UTC");
       collector.poll();
       for (String name : List.of("clamav.queue.items", "clamav.clamd.queue.items"))
         assertThat(registry.get(name).tag("slot", "0").gauge().value()).isZero();
@@ -66,7 +66,7 @@ class ClamdMetricsCollectorTest {
       var endpoint = endpoint();
       when(endpoints.all()).thenReturn(List.of(endpoint));
       when(top.snapshot(1L)).thenReturn(ClamdTelemetryFixture.snapshot(), Map.of("ok", false));
-      var collector = new ClamdMetricsCollector(registry, endpoints, top, 12, 30000, "UTC");
+      var collector = new ClamdMetricsCollector(registry, endpoints, top, 12, "UTC");
       collector.poll();
       collector.poll();
       for (String name :
@@ -103,6 +103,20 @@ class ClamdMetricsCollectorTest {
     assertThat(state.value("dbTimestamp")).isNaN();
     assertThat(state.value("dbAge")).isNaN();
     assertThat(state.value("dbVersion")).isEqualTo(27920);
+  }
+
+  @Test
+  void impossibleDatesAndClockSkewDoNotReportFreshSignatures() {
+    var state = new ClamdMetricsCollector.State();
+    state.capture(
+        Map.of(),
+        Map.of(),
+        Map.of(),
+        Map.of("dbTime", "Sun Feb 31 10:00:00 2021"),
+        java.time.ZoneOffset.UTC);
+    assertThat(state.value("dbTimestamp")).isNaN();
+    state.dbTimestamp = Instant.now().plusSeconds(1800).getEpochSecond();
+    assertThat(state.value("dbAge")).isNaN();
   }
 
   @Test

@@ -30,7 +30,7 @@ import org.springframework.stereotype.Service;
  * startup recovery, never FINISHED.
  */
 @Service
-public class QuarantineArtifactCoordinator {
+public final class QuarantineArtifactCoordinator {
   private static final Logger log = LoggerFactory.getLogger(QuarantineArtifactCoordinator.class);
 
   public static final class JournalCommitFailure extends IllegalStateException {
@@ -46,6 +46,9 @@ public class QuarantineArtifactCoordinator {
   private final SettingsService settings;
   private final ObjectMapper mapper;
   private NotificationService notifications;
+  private final java.util.function.Consumer<String> cleanupRecovered;
+  private final PositiveScanGuard positiveGuard =
+      new PositiveScanGuard(Path.of("data", "scan-recovery"));
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setNotifications(NotificationService notifications) {
@@ -59,12 +62,51 @@ public class QuarantineArtifactCoordinator {
       ScanJobRepository jobs,
       SettingsService settings,
       ObjectMapper mapper) {
+    this(
+        quarantine,
+        ledger,
+        finalizer,
+        jobs,
+        settings,
+        mapper,
+        new UploadStorageService(settings, jobs));
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public QuarantineArtifactCoordinator(
+      QuarantineService quarantine,
+      QuarantineArtifactLedger ledger,
+      ScanJobFinalizationService finalizer,
+      ScanJobRepository jobs,
+      SettingsService settings,
+      ObjectMapper mapper,
+      UploadStorageService uploads) {
+    this.cleanupRecovered = uploads::cleanupRecovered;
     this.quarantine = quarantine;
     this.ledger = ledger;
     this.finalizer = finalizer;
     this.jobs = jobs;
     this.settings = settings;
     this.mapper = mapper;
+  }
+
+  boolean pendingDetection(String id) throws IOException {
+    return positiveGuard.pending(id);
+  }
+
+  void protectDetection(String id) {
+    positiveGuard.protect(id);
+  }
+
+  void detectionCommitted(String id) {
+    positiveGuard.committed(id);
+  }
+
+  void recoverUnstagedDetection(String id) {
+    if (finalizer.finishUnstagedDetection(id)) {
+      positiveGuard.committed(id);
+      notifyRecovered(id);
+    }
   }
 
   /**
@@ -360,13 +402,9 @@ public class QuarantineArtifactCoordinator {
         } else if (Boolean.FALSE.equals(job.getQuarantineRequested())
             || !settings.quarantineEnabled()) {
           result = new QuarantineService.Result(null, false);
-        } else if (directory == null) {
-          // Legacy staged scans have no persisted target type: never
-          // infer directory access from an altered post-crash filesystem.
-          result = new QuarantineService.Result(null, true);
         } else {
-          // A crash before batch reservation leaves no identity evidence.
-          // Do not fingerprint an arbitrary replacement on restart.
+          // A legacy scan without a target type or a crash before reservation leaves
+          // insufficient identity evidence. Never trust a replacement on restart.
           result = new QuarantineService.Result(null, true);
         }
         if (firstMoved == null) firstMoved = result.path();
@@ -398,6 +436,8 @@ public class QuarantineArtifactCoordinator {
     if (failed)
       warning = DetectionReportLimiter.joinWarnings(warning, failureMarker(job.getType()));
     finalizer.finishFound(jobId, found, firstMoved, warning);
+    positiveGuard.committed(jobId);
+    if (job.getType() == ScanJobType.UPLOAD) cleanupRecovered.accept(jobId);
     notifyRecovered(jobId);
     log.warn("Recovered interrupted infected scan {} and reconciled all staged detections", jobId);
   }

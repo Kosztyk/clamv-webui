@@ -6,9 +6,20 @@ COPY pom.xml ./
 COPY scripts/docker-maven-dependencies.sh /tmp/docker-maven-dependencies.sh
 RUN sh /tmp/docker-maven-dependencies.sh
 COPY src ./src
+# Older checkouts can retain deleted inputs when an update is unpacked in place.
+# Filter only the builder's copy, even when the host missed .dockerignore.
+RUN find src/main \( -type f -o -type l \) \( \
+        -name 'jquery-3.6.0.min.js' -o \
+        -name 'NativeClamdtopWebSocketHandler.java' -o \
+        -name 'NativeClamdtopWebSocketHandler.class' -o \
+        -name 'NativeClamdtopWebSocketHandler$*.class' \
+    \) -print -delete && \
+    test -s src/main/resources/static/js/jquery-3.7.1.min.js && \
+    test -s src/main/java/info/trizub/clamav/webclient/web/NativeClamdtopWebSocket.java
 COPY dashboards ./dashboards
 COPY DOCUMENTATION.md ./
-RUN mvn -B -q verify
+COPY scripts/verify-runtime-jar.sh /tmp/verify-runtime-jar.sh
+RUN mvn -B -q clean verify && sh /tmp/verify-runtime-jar.sh target/clamav-web-client*.jar
 
 # Build the patched runtime packages and native ClamdTop against the same ABI.
 FROM eclipse-temurin:21-jre-alpine-3.24@sha256:ac05c3c42b7c2f1a52c9bd52f01041fa1958231b15ebeae7420429cbc5baf474 AS clamdtop-extract
@@ -17,7 +28,7 @@ WORKDIR /tmp/native
 RUN apk add --no-cache --upgrade abuild build-base 'openssl>=3.5.10-r0' 'openssl-dev>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 COPY docker/ ./
 RUN set -eux; \
-    SUDO= abuild-keygen -a -i -n; \
+    SUDO='' abuild-keygen -a -i -n; \
     apk update; \
     arch="$(apk --print-arch)"; \
     packages="/tmp/release-apks/native/$arch"; \
@@ -48,13 +59,29 @@ RUN --mount=type=bind,from=clamdtop-extract,source=/runtime-apks,target=/runtime
     apk --keys-dir /runtime-apks/keys add --no-cache /runtime-apks/*.apk; \
     apk add --no-cache --upgrade 'openssl>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
         busybox musl curl ncurses-terminfo 'so:libncursesw.so.6' util-linux-misc; \
-    apk del gnupg coreutils; \
+    apk del gnupg coreutils
+
+# Temurin supplies the Java 21 JRE on 3.24. Switch the entire runtime to the
+# next stable branch after the signed local APKs are installed. Keep their
+# checksum constraints in /etc/apk/world. Never combine stable and edge.
+RUN set -eux; \
+    test "$(cut -d. -f1,2 /etc/alpine-release)" = 3.24; \
+    printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
+        https://dl-cdn.alpinelinux.org/alpine/v3.25/community > /etc/apk/repositories; \
+    apk --no-cache upgrade --no-self-upgrade; \
+    test "$(cut -d. -f1,2 /etc/alpine-release)" = 3.25; \
+    rm -f /var/cache/apk/APKINDEX.* /etc/group.apk-new /etc/passwd.apk-new /etc/shadow.apk-new; \
+    chmod 0755 /usr/share/doc /usr/share/doc/clamav; \
     apk -v info -e 'openssl>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
-        'musl>=1.2.6-r3' 'libxml2>=2.15.4-r0' 'libxml2-16>=2.15.4-r0' 'libmspack>=0.12_alpha-r0' \
+        'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13' \
+        'curl>=8.24.0-r0' 'libcurl>=8.24.0-r0' 'musl>=1.2.6-r7' 'musl-utils>=1.2.6-r7' \
+        'libxml2>=2.15.4-r0' 'libxml2-16>=2.15.4-r0' 'libmspack>=0.12_alpha-r0' \
         'libfontenc>=1.1.10-r0' 'clamav-libs>=1.4.7-r0'; \
     test ! -e /usr/lib/libexpat.so.1; \
     test -e /usr/lib/libxml2.so.16; \
     test ! -e /usr/lib/libxml2.so.2; \
+    java -version; \
+    curl --version; \
     /usr/bin/clamdtop --version; \
     test -x /usr/bin/script; \
     test ! -e /usr/sbin/clamd; \
@@ -73,7 +100,7 @@ COPY --from=runtime-rootfs / /
 ENV JAVA_HOME=/opt/java/openjdk \
     PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
-ARG CLAMAV_APP_VERSION=2.1.1
+ARG CLAMAV_APP_VERSION=2.1.2
 LABEL org.opencontainers.image.version=$CLAMAV_APP_VERSION
 WORKDIR /app
 

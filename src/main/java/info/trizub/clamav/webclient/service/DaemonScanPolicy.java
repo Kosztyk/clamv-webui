@@ -65,7 +65,8 @@ public class DaemonScanPolicy {
     DaemonConfiguration config = observer.effective();
     if (config == null)
       throw new IllegalArgumentException(
-          "Daemon configuration is unavailable or invalid; scanning the default endpoint is paused.");
+          "Daemon configuration is unavailable or invalid; scanning the default endpoint is"
+              + " paused.");
     return config;
   }
 
@@ -82,9 +83,10 @@ public class DaemonScanPolicy {
   }
 
   public void requireUpload(long size, ClamdEndpoint endpoint) {
-    if (size < 0 || size > uploadMaxBytes(endpoint))
+    long limit = uploadMaxBytes(endpoint);
+    if (size < 0 || size > limit)
       throw new IllegalArgumentException(
-          "File exceeds the effective upload limit of " + uploadMaxBytes(endpoint) + " bytes.");
+          "File exceeds the effective upload limit of " + limit + " bytes.");
   }
 
   public boolean isExcluded(Path path, ClamdEndpoint endpoint) {
@@ -93,11 +95,7 @@ public class DaemonScanPolicy {
     for (Path current = path.toAbsolutePath().normalize();
         current != null;
         current = current.getParent()) {
-      String name = current.toString();
-      for (var expression : config.exclusions()) {
-        if (expression.matcher(name).find()
-            || expression.matcher(name.endsWith("/") ? name : name + "/").find()) return true;
-      }
+      if (matchesExclusion(current, config.exclusions())) return true;
     }
     return false;
   }
@@ -132,7 +130,17 @@ public class DaemonScanPolicy {
       int scannedFiles,
       int failedFiles,
       List<String> failures,
-      boolean directoryCommand) {
+      boolean directoryCommand,
+      boolean detectionsTruncated) {
+    public PathScanReport(
+        ScanResult result,
+        int scannedFiles,
+        int failedFiles,
+        List<String> failures,
+        boolean directoryCommand) {
+      this(result, scannedFiles, failedFiles, failures, directoryCommand, false);
+    }
+
     public PathScanReport {
       failures = List.copyOf(failures);
     }
@@ -221,7 +229,8 @@ public class DaemonScanPolicy {
             client.parallelScan(target), preflight.files(), 0, List.of(), true);
       } catch (IOException commandFailed) {
         log.warn(
-            "Native directory MULTISCAN did not complete ({}); retrying eligible files with bounded workers",
+            "Native directory MULTISCAN did not complete ({}); retrying eligible files with bounded"
+                + " workers",
             commandFailed.getClass().getSimpleName());
         // A single clamd ERROR line can hide successful scans/detections. Fall back
         // to file-level scanning so that the job reports partial success and failures.
@@ -386,6 +395,7 @@ public class DaemonScanPolicy {
     private final List<String> failures = new ArrayList<>();
     private int scanned;
     private int failed;
+    private boolean detectionsTruncated;
 
     DirectoryCollector(ClamdClient client, Path root) {
       this.client = client;
@@ -420,31 +430,9 @@ public class DaemonScanPolicy {
           return;
         }
         if (outcome.result() instanceof ScanResult.VirusFound viruses) {
-          viruses
-              .getFoundViruses()
-              .forEach(
-                  (name, signatures) -> {
-                    if (name == null
-                        || name.length() > 4096
-                        || (!found.containsKey(name)
-                            && found.size() >= MAX_REPORTED_DETECTION_PATHS)) {
-                      failed(
-                          outcome.file(), "Detection report limit exceeded; some entries omitted");
-                      return;
-                    }
-                    Collection<String> recorded =
-                        found.computeIfAbsent(name, k -> new LinkedHashSet<>());
-                    if (signatures == null) return;
-                    for (String signature : signatures) {
-                      if (signature == null
-                          || signature.length() > 256
-                          || recorded.size() >= MAX_SIGNATURES_PER_PATH) {
-                        failed(outcome.file(), "Detection signature limit exceeded");
-                        break;
-                      }
-                      recorded.add(signature);
-                    }
-                  });
+          var detections = viruses.getFoundViruses();
+          if (detections.isEmpty()) detectionsTruncated = true;
+          else detections.forEach(this::recordDetection);
         } else if (!(outcome.result() instanceof ScanResult.OK)) {
           failed(outcome.file(), "Unknown daemon scan response");
           return;
@@ -455,6 +443,25 @@ public class DaemonScanPolicy {
         throw new IOException("Directory scan interrupted", ex);
       } catch (ExecutionException ex) {
         throw new IOException("Directory scan worker failed", ex.getCause());
+      }
+    }
+
+    private void recordDetection(String name, Collection<String> signatures) {
+      if (name == null
+          || name.length() > 4096
+          || (!found.containsKey(name) && found.size() >= MAX_REPORTED_DETECTION_PATHS)) {
+        detectionsTruncated = true;
+        return;
+      }
+      Collection<String> recorded = found.computeIfAbsent(name, k -> new LinkedHashSet<>());
+      if (signatures == null) return;
+      for (String signature : signatures) {
+        if (recorded.size() >= MAX_SIGNATURES_PER_PATH) {
+          detectionsTruncated = true;
+          break;
+        }
+        if (signature == null || signature.length() > 256) detectionsTruncated = true;
+        else recorded.add(signature);
       }
     }
 
@@ -489,9 +496,12 @@ public class DaemonScanPolicy {
       if (scanned == 0 && failed == 0)
         throw new IllegalArgumentException(
             "No eligible regular files remain after daemon scan-policy filtering.");
+      // The daemon verdict survives even when no path can safely be retained.
       ScanResult result =
-          found.isEmpty() ? ScanResult.OK.INSTANCE : new ScanResult.VirusFound(found);
-      return new PathScanReport(result, scanned, failed, failures, false);
+          found.isEmpty() && !detectionsTruncated
+              ? ScanResult.OK.INSTANCE
+              : new ScanResult.VirusFound(found);
+      return new PathScanReport(result, scanned, failed, failures, false, detectionsTruncated);
     }
 
     void cancelPending() {

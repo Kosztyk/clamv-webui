@@ -1,6 +1,6 @@
 # ClamAV Web UI documentation
 
-[Quick start](README.md) · [Deploy](#doc-server-deployment) · [Upgrade](#doc-docs-update-and-verify) · [Troubleshooting](#doc-docs-complete-user-guide-26-troubleshooting-by-symptom) · [Security policy](#doc-security) · [Release notes](#doc-docs-releases-v2-1-1)
+[Quick start](README.md) · [Deploy](#doc-server-deployment) · [Upgrade](#doc-docs-update-and-verify) · [Troubleshooting](#doc-docs-complete-user-guide-26-troubleshooting-by-symptom) · [Security policy](#doc-security) · [Release notes](#doc-docs-releases-v2-1-2)
 
 ## Contents
 
@@ -28,26 +28,26 @@ Use the current deployment and upgrade instructions for a new installation. Rele
 
 <a id="doc-docs-complete-user-guide"></a>
 <!-- BEGIN: docs/COMPLETE_USER_GUIDE.md -->
-### ClamAV Web UI 2.1.1 — Complete User, Administrator & Deployment Guide
+### ClamAV Web UI 2.1.2 — Complete User, Administrator & Deployment Guide
 
 **Documentation edition:** 13 December 2026
 
-**Source edition:** [ClamAV Web UI 2.1.1](#doc-docs-releases-v2-1-1), including `clamctl` and its MCP server
+**Source edition:** [ClamAV Web UI v2.1.2](#doc-docs-releases-v2-1-2), including `clamctl` and its MCP server
 
 **Example registry image:** `kosztyk/clamav-web-client:v2`
-**Current local build tag:** `clamav-web-client:2.1.1-local`
+**Current local build tag:** `clamav-web-client:2.1.2-local`
 
 This is the **single, consolidated how-to** for people deploying, administering or using ClamAV Web UI. It covers all available browser pages and fields, deployment alternatives, environment variables and persisted settings, authentication, database and scan modes, native ClamdTop, the *separate* REST bridge, machine APIs, CLI, MCP, monitoring, upgrade and troubleshooting. Where the source explicitly leaves a feature unsupported, the limitation is documented rather than presented as an option.
 
-> **Image provenance:** The current source includes Spring Boot 4.2.0, PostgreSQL JDBC 42.7.15, the non-root runtime, opt-in reverse-proxy HTTPS recognition and webhook resilience. Updating this repository does not publish a Docker Hub image. Verify the image digest before assuming the example `v2` tag includes these changes, or build the current source normally with `docker build --pull -t clamav-web-client:2.1.1-local .`.
+> **Image provenance:** The current source includes Spring Boot 4.2.1, PostgreSQL JDBC 42.7.15, the non-root runtime, opt-in reverse-proxy HTTPS recognition and webhook resilience. Updating this repository does not publish a Docker Hub image. Verify the image digest before assuming the example `v2` tag includes these changes, or build the current source normally with `docker build --pull -t clamav-web-client:2.1.2-local .`.
 
-**What changed in 2.1.1.** The Web UI still runs on Java 21. The ClamAV client 2.3.0 integration keeps time limits for TCP and Unix sockets and rejects malformed or incomplete scan replies. Check any OIDC provider's issuer and subject before rollout using the [OIDC compatibility guide](#doc-docs-oidc-configuration-compatibility). The root Compose file pins the scanner to ClamAV 1.5.5 unless `CLAMAV_BASE_IMAGE` overrides it. The native `clamdtop` monitor in the Web UI image is a separate component.
+**What changed in 2.1.2.** See the [release notes](#doc-docs-releases-v2-1-2) for detection recovery, CLI and MCP improvements and upgrade steps. The Web UI still runs on Java 21. The ClamAV client 2.3.0 integration keeps time limits for TCP and Unix sockets and rejects malformed or incomplete scan replies. Check any OIDC provider's issuer and subject before rollout using the [OIDC compatibility guide](#doc-docs-oidc-configuration-compatibility). The root Compose file pins the scanner to ClamAV 1.5.5 unless `CLAMAV_BASE_IMAGE` overrides it. The native `clamdtop` monitor in the Web UI image is a separate component.
 
 **Configuration Center:** `/admin/configuration-center` provides categorized, conditional fields with deployment locks, review and live/restart tracking. Fresh installs and failed startup use protected `/setup/` before the database initializes. Direct HTTP setup works on the published application port; confirm HTTP configuration on the page before submitting credentials. A reverse proxy is optional. Start with [Configuration Center and minimal Compose](#doc-docs-configuration-center); use the [full field reference](#doc-docs-configuration-reference). Existing Compose configuration remains supported.
 
 For the current upgrade procedure and expected runtime test results, including
 LAN access with a self-signed certificate, see [Update and verify](#doc-docs-update-and-verify).
-The [release notes](#doc-docs-releases-v2-1-1) summarize defaults and compatibility;
+The [release notes](#doc-docs-releases-v2-1-2) summarize defaults and compatibility;
 [field validation](#doc-docs-field-validation) distinguishes reported deployments from
 automated test coverage.
 
@@ -395,9 +395,9 @@ Run in the extracted application source folder or Git checkout (containing `pom.
 
 ```bash
 mvn -B -ntp verify  # optional when host has Maven and JDK installed
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 # Optional: scan local image if Docker Scout is installed:
-docker scout cves local://clamav-web-client:2.1.1-local
+docker scout cves local://clamav-web-client:2.1.2-local
 ```
 
 The Dockerfile builds the application using Maven 3.10.2 and JDK 25 LTS targeting Java 21, runs Maven verification, and places native `clamdtop`, `script` and ncurses runtime components in a Java 21 runtime image. To deploy **this locally built image** use:
@@ -405,7 +405,7 @@ The Dockerfile builds the application using Maven 3.10.2 and JDK 25 LTS targetin
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.1-local
+    image: clamav-web-client:2.1.2-local
     pull_policy: never
     # Keep all the rest of your production ports/env/volumes as they were.
 ```
@@ -651,10 +651,8 @@ services:
       CLAMAV_IDENTITY_LDAP_GROUPS_VIEWER: "ClamAV Viewers"
       CLAMAV_IDENTITY_LDAP_GROUPS_OPERATOR: "ClamAV Operators"
       CLAMAV_IDENTITY_LDAP_GROUPS_ADMIN: "ClamAV Administrators"
-      JAVA_TOOL_OPTIONS: >-
-        -Djavax.net.ssl.trustStore=/app/trust/ldap-truststore.p12
-        -Djavax.net.ssl.trustStorePassword=changeit
-        -Djavax.net.ssl.trustStoreType=PKCS12
+      CLAMAV_TRUSTSTORE_PATH: "/app/trust/ldap-truststore.p12"
+      CLAMAV_TRUSTSTORE_TYPE: "PKCS12"
     secrets:
       - clamav_ldap_bind
     volumes:
@@ -664,7 +662,7 @@ secrets:
     file: ./secrets/ldap-bind-password.txt
 ```
 
-This illustrates **Compose secret mounting** for the application's explicit LDAP `*_PASSWORD_FILE` reader. Prepare `./secrets/ldap-bind-password.txt` privately and include it in backups but not Git. The `changeit` truststore example password is for a certificate truststore, not an LDAP credential; replace as required. If using Active Directory, adapt search filter, group membership and referrals. **Never set both an inline manager password and `MANAGER_PASSWORD_FILE`**. Compatibility environment names `SECURITY_LDAP_*` also exist, but prefer `CLAMAV_IDENTITY_LDAP_*` (higher bootstrap precedence). If your environment already sets `JAVA_TOOL_OPTIONS`, merge the existing flags instead of overwriting them.
+This illustrates **Compose secret mounting** for the application's explicit LDAP `*_PASSWORD_FILE` reader. Prepare `./secrets/ldap-bind-password.txt` privately and include it in backups but not Git. Set the private truststore password in Configuration Center before enabling LDAP and restart to apply it. The truststore password and the LDAP bind credential serve different purposes. If using Active Directory, adapt search filter, group membership and referrals. **Never set both an inline manager password and `MANAGER_PASSWORD_FILE`**. Compatibility environment names `SECURITY_LDAP_*` also exist, but prefer `CLAMAV_IDENTITY_LDAP_*` (higher bootstrap precedence). Keep credentials out of JVM flags. For compatibility the container entrypoint moves the legacy JSSE truststore password from `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `_JAVA_OPTIONS` to `CLAMAV_TRUSTSTORE_PASSWORD` before Java starts. It rejects ambiguous, multiline or conflicting password options. This does not scrub Docker metadata or old logs. Running the JAR directly bypasses the entrypoint.
 
 ##### 15.2 OIDC / Authentik / Keycloak — every UI field
 
@@ -1147,7 +1145,7 @@ server {
 
 #### 23. `clamctl` CLI — installation, commands and exit codes
 
-Download the executable for your platform from [v2.1.1](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) and [verify the signed CLI checksums](#doc-docs-issue54-cli-quality-signed-release) before installation. Linux, macOS and Windows builds are available for AMD64 and ARM64.
+Download the executable for your platform from [v2.1.2](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2) and [verify the signed CLI checksums](#doc-docs-issue54-cli-quality-signed-release) before installation. Linux, macOS and Windows builds are available for AMD64 and ARM64.
 
 The full-source ZIP includes the Go source. To build your own executable for macOS on Apple Silicon, start in the extracted project root with [Go installed](#doc-cli-readme).
 
@@ -1184,6 +1182,8 @@ You need corresponding API scopes (`health:read`, `endpoints:read`, `scan:upload
 | `3` | Malware-positive scan verdict |
 | `4` | Wait timeout |
 | `130` | Locally interrupted operation |
+
+A failed multi-file `scan upload --wait --json` writes one partial response to stdout with `jobIds`, completed `jobs` and `unresolvedJobIds`. The process returns a nonzero exit code and writes the diagnostic to stderr. Check unresolved jobs individually.
 
 Interrupting a wait does **not** retract an already accepted server job. Default saved client config contains sensitive credentials; protect the file (POSIX mode `0600`) and use environment/secret managers in CI. The CLI can also authenticate with local Basic credentials but the official client handles the necessary CSRF flow.
 
@@ -1239,7 +1239,7 @@ The provided source has tests and security verification notes, but a test report
 | Symptom | Most likely investigation / fix |
 |---|---|
 | Nginx `502` and `conf/integrations.properties: Operation not permitted` | Backend startup failed while setting owner-only permissions; migrate existing `conf`/`data` ownership to UID/GID 10001. `writable=true` alone does not prove ownership. See [Non-root container runtime](#doc-docs-non-root-container) |
-| curl error 60 with a local/self-signed HTTPS certificate | Trust the correct local CA/server certificate using `--cacert` and match the URL to its SAN; public DNS is not required. See [Update to ClamAV Web UI 2.1.1 and verify the deployment](#doc-docs-update-and-verify) |
+| curl error 60 with a local/self-signed HTTPS certificate | Trust the correct local CA/server certificate using `--cacert` and match the URL to its SAN; public DNS is not required. See [Update to ClamAV Web UI 2.1.2 and verify the deployment](#doc-docs-update-and-verify) |
 | Login page loops or SSO redirect wrong | Check HTTPS hostname, trusted proxy headers (`SERVER_FORWARD_HEADERS_STRATEGY`), exact OIDC `/login/oauth2/code/clamav` callback |
 | `403 tls_required` for Bearer tokens behind HTTPS proxy | Explicitly select `native`, allowlist the actual proxy peer, and verify the proxy sends HTTPS scheme and blocks direct backend access; see Section 22.1 |
 | Cannot log in as `admin` | Check persistent H2/SQL database, use actual bootstrap file for *new DB only*, local account status. Do not delete database to reinitialize |
@@ -1311,7 +1311,7 @@ This guide deliberately consolidates the complete deployment and user workflow. 
 | [Phase 2: Database portability (feature request #5)](#doc-docs-phase2-database-portability) | Flyway baseline, legacy PostgreSQL OID handling and rollback |
 | [Phase 3 — LDAP / Active Directory and OIDC authentication](#doc-docs-phase3-enterprise-identity) | LDAP/OIDC design and validation matrix |
 | [ClamAV Web UI 2.0.0 — Phase 3.1 Authentication Management](#doc-docs-phase31-auth-management) | UI-managed auth persistence and controls |
-| [Mounted ClamAV configuration synchronization — v2.1.1](#doc-docs-daemon-configuration-sync) | Detailed clamd/freshclam inheritance and precedence |
+| [Mounted ClamAV configuration synchronization — v2.1.2](#doc-docs-daemon-configuration-sync) | Detailed clamd/freshclam inheritance and precedence |
 | [Phase 4 — Operations: Prometheus, Grafana and ClamD configuration observer](#doc-docs-phase4-operations) | Daemon metrics and config observer architecture |
 | [Home-lab setup and acceptance tests](#doc-docs-home-lab-testing) | Operator acceptance checklist and lab scenarios |
 | [ClamAV Web UI MCP server](#doc-docs-mcp) | MCP implementation, tools, resources, Streamable HTTP setup |
@@ -1332,7 +1332,7 @@ For VIEWER privacy, the native ClamdTop terminal and scan path details now requi
 <!-- BEGIN: docs/HOME_LAB_TESTING.md -->
 ### ClamAV Web UI: home-lab setup and acceptance tests
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-configuration-consolidation) and [current setup](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-configuration-consolidation) and [current setup](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-configuration-center).
 
 These tests use your existing LDAP login and PostgreSQL deployment. They do not
 replace the database, change Flyway history, delete volumes or require real
@@ -1440,7 +1440,7 @@ different credentials. LDAP/OIDC passwords are not needed for these tests.
 
 #### 4. Install and test the CLI
 
-Choose your OS and CPU from the [v2.1.1 release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) and [verify the CLI signature and checksums](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-issue54-cli-quality-signed-release). Alternatively, from the extracted source root run `(cd cli && go run ./tools/build.go)` with the [Go toolchain](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-cli-readme) to create the `cli/dist` binaries and local `SHA256SUMS`. For Linux or macOS, use the path to your chosen executable below.
+Choose your OS and CPU from the [v2.1.2 release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2) and [verify the CLI signature and checksums](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-issue54-cli-quality-signed-release). Alternatively, from the extracted source root run `(cd cli && go run ./tools/build.go)` with the [Go toolchain](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-cli-readme) to create the `cli/dist` binaries and local `SHA256SUMS`. For Linux or macOS, use the path to your chosen executable below.
 
 ```bash
 chmod +x /PATH/TO/clamctl
@@ -1454,7 +1454,7 @@ clamctl jobs list --limit 5 --json
 clamctl audit list --limit 5
 ```
 
-Expected: version 2.1.1, the authorized endpoint list, connectivity UP, definition
+Expected: version 2.1.2, the authorized endpoint list, connectivity UP, definition
 timestamp/version, thread counts, queue and pool memory when supported by your
 daemon. Unknown values are not evidence of zero use. CLI Basic authentication is
 local account authentication; LDAP/OIDC browser users should use an API token.
@@ -1748,7 +1748,7 @@ error. Logs and screenshots should omit passwords and tokens.
 
 Reference: [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/),
 [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/),
-and the project [Official CLI — clamctl v2.1.1](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-cli), [ClamAV Web UI MCP server](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-mcp), [Prometheus / Grafana metric contract (issue #7)](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-prometheus-grafana-metrics).
+and the project [Official CLI — clamctl v2.1.2](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-cli), [ClamAV Web UI MCP server](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-mcp), [Prometheus / Grafana metric contract (issue #7)](https://github.com/Kosztyk/clamv-webui/blob/main/DOCUMENTATION.md#doc-docs-prometheus-grafana-metrics).
 <!-- END: docs/HOME_LAB_TESTING.md -->
 
 <a id="doc-src-main-resources-admin-home-lab-testing"></a>
@@ -1764,8 +1764,8 @@ The Integrations page provides the [same lab guide](#doc-docs-home-lab-testing) 
 
 ## Installation and upgrades
 
-- [Build and deploy ClamAV Web UI v2.1.1](#doc-server-deployment)
-- [Update to ClamAV Web UI 2.1.1 and verify the deployment](#doc-docs-update-and-verify)
+- [Build and deploy ClamAV Web UI v2.1.2](#doc-server-deployment)
+- [Update to ClamAV Web UI 2.1.2 and verify the deployment](#doc-docs-update-and-verify)
 - [ClamAV Web UI 2.1.1 upgrade and verification](#doc-docs-release-notes-v2-1-1)
 - [Building the Web UI container](#doc-docs-docker-build)
 - [Non-root container runtime](#doc-docs-non-root-container)
@@ -1776,9 +1776,9 @@ The Integrations page provides the [same lab guide](#doc-docs-home-lab-testing) 
 
 <a id="doc-server-deployment"></a>
 <!-- BEGIN: SERVER_DEPLOYMENT.md -->
-### Build and deploy ClamAV Web UI v2.1.1
+### Build and deploy ClamAV Web UI v2.1.2
 
-The [v2.1.1 release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1) full-source ZIP includes the Java application, templates, static assets, database migrations, monitoring dashboards, [CLI/MCP source](#doc-cli-readme) and documentation. The JAR and platform binaries are separate build artifacts. Building from an extracted ZIP still requires access to the build dependencies and container images.
+The [v2.1.2 release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2) full-source ZIP includes the Java application, templates, static assets, database migrations, monitoring dashboards, [CLI/MCP source](#doc-cli-readme) and documentation. The JAR and platform binaries are separate build artifacts. Building from an extracted ZIP still requires access to the build dependencies and container images.
 
 Use a new directory for the source. Keep a live deployment's Compose file, settings and data separate. For a first installation on Linux amd64, follow [the quick start](README.md#quick-start-with-the-bundled-scanner). For an existing installation, see [Update and verify](#doc-docs-update-and-verify) for the upgrade procedure and local HTTPS tests.
 
@@ -1791,10 +1791,10 @@ Use [the minimum named-volume Compose](docker-compose.minimal.yaml) for GUI-mana
 Extract the full ZIP and build from the extracted application directory:
 
 ```bash
-unzip clamav-webui-v2.1.1-full-source.zip
-cd clamav-webui-v2.1.1
+unzip clamav-webui-v2.1.2-full-source.zip
+cd clamav-webui-v2.1.2
 sha256sum -c SOURCE_MANIFEST.sha256
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 Docker builds the JAR and runs Maven verification in the build stage. The
@@ -1834,7 +1834,7 @@ local image in that service:
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.1-local
+    image: clamav-web-client:2.1.2-local
     pull_policy: never
     # Keep the rest of your existing service configuration here.
 ```
@@ -1858,7 +1858,7 @@ The [root Compose file](docker-compose.yml) runs a separate, digest-pinned ClamA
 
 ```bash
 sudo install -d -o 10001 -g 10001 -m 0700 conf data
-export CLAMAV_WEBUI_IMAGE_TAG=2.1.1-local
+export CLAMAV_WEBUI_IMAGE_TAG=2.1.2-local
 docker compose -f docker-compose.yml up -d --no-build
 docker compose -f docker-compose.yml logs --tail=100 clamav-web-client
 docker compose -f docker-compose.yml exec -T clamav-web-client sh -c 'cat /app/conf/configuration-recovery-token; echo'
@@ -2007,9 +2007,9 @@ on the host when needed. See [behavior and tests](#doc-docs-scan-path-privacy).
 
 <a id="doc-docs-update-and-verify"></a>
 <!-- BEGIN: docs/UPDATE_AND_VERIFY.md -->
-### Update to ClamAV Web UI 2.1.1 and verify the deployment
+### Update to ClamAV Web UI 2.1.2 and verify the deployment
 
-The [2.1.1 patch](#doc-docs-releases-v2-1-1) adds no Flyway migration over 2.1.0.
+The [2.1.2 patch](#doc-docs-releases-v2-1-2) adds no Flyway migration over 2.1.1.
 Keep the existing database, mount paths, encryption keys and API token settings.
 Retain local administrator access while you verify [OIDC issuer and subject checks](#doc-docs-oidc-configuration-compatibility). Back up the database and persistent
 volumes together and record your previous image digest before switching versions.
@@ -2024,9 +2024,9 @@ Use a clean source directory separate from your live deployment's `conf`,
 `data` and Compose configuration. From a Git checkout:
 
 ```bash
-git clone --branch v2.1.1 --single-branch https://github.com/Kosztyk/clamv-webui.git clamv-webui-source
+git clone --branch v2.1.2 --single-branch https://github.com/Kosztyk/clamv-webui.git clamv-webui-source
 cd clamv-webui-source
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 If you already have the latest complete source archive, extract it and run the
@@ -2040,7 +2040,7 @@ deployment's Compose file**, select the tested local image for the Web UI:
 ```yaml
 services:
   clamav-web-client:
-    image: clamav-web-client:2.1.1-local
+    image: clamav-web-client:2.1.2-local
     pull_policy: never
     # Preserve the rest of your existing configuration.
 ```
@@ -2906,7 +2906,7 @@ The repository also contains historical phase-specific design, validation and co
 - [Configuration Center field reference](#doc-docs-configuration-reference)
 - [Configuration Center: complete field audit (v2.1.0)](#doc-docs-configuration-field-audit)
 - [One configuration editor and live Scan Jobs](#doc-docs-configuration-consolidation)
-- [Mounted ClamAV configuration synchronization — v2.1.1](#doc-docs-daemon-configuration-sync)
+- [Mounted ClamAV configuration synchronization — v2.1.2](#doc-docs-daemon-configuration-sync)
 - [Database Test connection — v2.1.0 correction](#doc-docs-database-connection-tests)
 - [Phase 2: Database portability (feature request #5)](#doc-docs-phase2-database-portability)
 - [Issue #34 — Database indexes for frequent job and audit queries](#doc-docs-issue-34-database-indexes)
@@ -2916,7 +2916,7 @@ The repository also contains historical phase-specific design, validation and co
 <!-- BEGIN: docs/CONFIGURATION_CENTER.md -->
 ### Configuration Center
 
-ClamAV Web UI 2.1.1 includes Configuration Center in the ordinary JAR and Docker build. No helper flag or image patch is required.
+ClamAV Web UI 2.1.2 includes Configuration Center in the ordinary JAR and Docker build. No helper flag or image patch is required.
 
 The administration page is **Administration → Configuration center**, `/admin/configuration-center`. The independent first-run/recovery page is `/setup/`. All seven categories use the same validated catalogue and persistence layer.
 
@@ -2944,7 +2944,7 @@ volumes:
 ```
 
 ```bash
-export CLAMAV_WEBUI_IMAGE_TAG=2.1.1-local
+export CLAMAV_WEBUI_IMAGE_TAG=2.1.2-local
 docker build --pull -t "clamav-web-client:$CLAMAV_WEBUI_IMAGE_TAG" .
 docker compose -f docker-compose.yaml up -d
 docker exec clamav-web-client sh -c 'cat /app/conf/configuration-recovery-token; echo'
@@ -3311,7 +3311,7 @@ Current issue #18 adds four live cleanup/history fields, bringing the catalog to
 The audit covers all **107 fields**, across seven categories: **19 live** and **88 restart-bound**. It checks the global editor, review/apply boundary, encrypted credential storage, deployment precedence, startup snapshots and runtime consumers. The application still builds directly with:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 #### Corrections found by the audit
@@ -3493,7 +3493,7 @@ The database keys above also have [dedicated probe/startup validation](#doc-docs
 <!-- BEGIN: docs/CONFIGURATION_CONSOLIDATION.md -->
 ### One configuration editor and live Scan Jobs
 
-This v2.1.1 source revision consolidates global application configuration in
+This v2.1.2 source revision consolidates global application configuration in
 **Administration → Configuration center**. The ordinary Docker build includes
 the changes; no build helper, homelab URL or reverse proxy is required.
 
@@ -3573,8 +3573,7 @@ without attempting the operator endpoint.
 Requests do not overlap, have a 10-second browser deadline, pause when hidden
 and stop when leaving the page. Temporary failures retain the last result and
 retry. Authentication failures pause updates. Changes preserve table scroll
-and focused job links. Job/administration pages are excluded from the tab cache,
-including deployments under a servlet context prefix.
+and focused job links. Each tab fetches the latest authorized view when opened. Only the most recent navigation can replace the visible page.
 
 The list endpoint retains operator authorization, bounded history, HTML escaping
 and `Cache-Control: no-store`. No scan worker waits on the browser refresh.
@@ -3604,9 +3603,9 @@ claim live LDAP/SSO provider acceptance or a Docker image build on this host.
 
 <a id="doc-docs-daemon-configuration-sync"></a>
 <!-- BEGIN: docs/DAEMON_CONFIGURATION_SYNC.md -->
-### Mounted ClamAV configuration synchronization — v2.1.1
+### Mounted ClamAV configuration synchronization — v2.1.2
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
 An explicitly configured `CLAMAV_CONFIG_PATH` enables observation of `clamd.conf`
 and synchronization of the endpoint named `default`. Existing records are updated
@@ -3798,7 +3797,7 @@ python3 scripts/test_configuration_database_setup.py
 This correction is inside the ordinary application source/JAR. Build the complete source normally:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 Keep existing persistent conf/data volumes and database selection when replacing the image. No special Compose fields or build helper flag is required. See [Configuration Center](#doc-docs-configuration-center), [the complete guide](#doc-docs-complete-user-guide), [validation](#doc-docs-configuration-center-validation) and [source-package privacy](#doc-docs-source-package-privacy).
@@ -4615,7 +4614,7 @@ Run with JDK 21/Maven:
 
 ```bash
 mvn verify
-python3 tools/verify-clamd-timeouts.py --jar target/clamav-web-client-2.1.1.jar
+python3 tools/verify-clamd-timeouts.py --jar target/clamav-web-client-2.1.2.jar
 ```
 
 `TcpClamdClientTest` uses real local TCP peers for normal framing, streaming, Windows path conversion, multiple detection records, empty/error replies, a peer that never responds, trickled replies, stalled upload writes, response caps, scan deadlines and a shared multi-command probe deadline. A fake native DNS resolver that ignores interruption verifies bounded capacity and continued literal-address resolution.
@@ -4844,8 +4843,8 @@ With the explicit Compose variable above, the Configuration Center field is **lo
 - [Bounded login and scan throttling (issue #23)](#doc-docs-bounded-limiters)
 - [Account changes and browser session revocation (issue #22)](#doc-docs-session-revocation)
 - [Issue #27 — Secure session and locale cookies](#doc-docs-issue-27-cookie-security)
-- [LDAP configuration compatibility — v2.1.1](#doc-docs-ldap-configuration-compatibility)
-- [OIDC configuration compatibility (v2.1.1)](#doc-docs-oidc-configuration-compatibility)
+- [LDAP configuration compatibility — v2.1.2](#doc-docs-ldap-configuration-compatibility)
+- [OIDC configuration compatibility (v2.1.2)](#doc-docs-oidc-configuration-compatibility)
 - [LDAP/OIDC stored-secret protection — issue #16](#doc-docs-provider-secret-binding)
 - [Issue #44 — Persistent LDAP identity namespace and strict StartTLS certificate verification](#doc-docs-issue44-ldap-stable-directory-id)
 - [Phase 3 — LDAP / Active Directory and OIDC authentication](#doc-docs-phase3-enterprise-identity)
@@ -4864,11 +4863,11 @@ With the explicit Compose variable above, the Configuration Center field is **lo
 
 | Release line | Security support |
 | --- | --- |
-| `2.1.1` | Current stable release on the maintained `2.1.x` line |
+| `2.1.2` | Current stable release on the maintained `2.1.x` line |
 | `2.0.x` | Legacy release with no guaranteed backports. Upgrade to 2.1.x. |
 | `1.x` | No active security maintenance |
 
-The current stable release is **ClamAV Web UI v2.1.1**. Review the [upgrade notes](#doc-docs-release-notes-v2-1-1) and check the available
+The current stable release is **ClamAV Web UI v2.1.2**. Review the [upgrade notes](#doc-docs-update-and-verify) and check the available
 artifacts and checksums under
 [GitHub Releases](https://github.com/Kosztyk/clamv-webui/releases). Historical
 beta and release-candidate documents remain in the repository as validation
@@ -5128,7 +5127,7 @@ managed framework override requires an explicit migration choice. A normal
 Docker build needs no helper:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 Legacy `framework` remains an explicit compatibility option for the main Spring
@@ -5554,9 +5553,9 @@ Expected session/locale attributes: `Secure; HttpOnly; SameSite=Lax`. The sessio
 
 <a id="doc-docs-ldap-configuration-compatibility"></a>
 <!-- BEGIN: docs/LDAP_CONFIGURATION_COMPATIBILITY.md -->
-### LDAP configuration compatibility — v2.1.1
+### LDAP configuration compatibility — v2.1.2
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
 This update implements the configuration contract and group-search filter from
 [issue #3](https://github.com/Kosztyk/clamv-webui/issues/3). The filter uses the existing settings format and needs no database migration.
@@ -5679,15 +5678,15 @@ deployment is performed by this source update.
 
 <a id="doc-docs-oidc-configuration-compatibility"></a>
 <!-- BEGIN: docs/OIDC_CONFIGURATION_COMPATIBILITY.md -->
-### OIDC configuration compatibility (v2.1.1)
+### OIDC configuration compatibility (v2.1.2)
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
 Issue #4 now supports the requested standard Spring configuration in the existing
 native OIDC authorization-code flow. The OAuth2 client dependency, login button,
 claim-to-role mapping and local recovery login are retained. No migration is needed.
 
-#### Upgrade checks for 2.1.1
+#### Upgrade checks for 2.1.2
 
 Keep a local administrator session available. Run **Test connection** in Configuration Center and confirm that the discovery document's `issuer` exactly matches the configured HTTPS issuer, including any trailing slash. Then sign in with a mapped test account. The returned issuer must match exactly and the `sub` claim must contain a nonblank subject. A successful discovery check alone cannot verify the user's claims or group mapping.
 
@@ -5810,7 +5809,7 @@ Existing `gcm1:` SQL credentials remain readable with the existing key. An uncha
 
 `ConfigurationProviderSecretTest` covers all seven protected fields, unchanged settings, explicit re-entry, file-backed secrets, explicit clearing, fabricated review rejection and recovery tests with a local socket confirming no outbound connection. `ConfigurationProviderSecretUiTest` covers administration Test/Review/Apply, using a mocked connection tester for permitted drafts. `AuthenticationSettingsSecretBindingTest` covers legacy validation/save, provider ciphertext swaps and old-format upgrade.
 
-Run the full Java checks with `mvn verify`. After building, run `python3 scripts/test-provider-secret-runtime.py --jar target/clamav-web-client-2.1.1.jar` for real HTTP setup, administration and restart checks with synthetic credentials and local connection sentinels. These checks do not claim live LDAP bind or OIDC authorization-code validation against an external provider. Exact delivery results are recorded in [the validation report](docs/security/provider-secret-binding-validation.json).
+Run the full Java checks with `mvn verify`. After building, run `python3 scripts/test-provider-secret-runtime.py --jar target/clamav-web-client-2.1.2.jar` for real HTTP setup, administration and restart checks with synthetic credentials and local connection sentinels. These checks do not claim live LDAP bind or OIDC authorization-code validation against an external provider. Exact delivery results are recorded in [the validation report](docs/security/provider-secret-binding-validation.json).
 <!-- END: docs/PROVIDER_SECRET_BINDING.md -->
 
 <a id="doc-docs-issue44-ldap-stable-directory-id"></a>
@@ -5937,7 +5936,7 @@ For StartTLS use `ldap://ldap.example.com:389`, `CLAMAV_IDENTITY_LDAP_START_TLS=
 The four standard Spring OIDC variables are also supported, with configurable
 scopes (default `openid,profile,email,groups`). A complete standard registration
 enables SSO unless explicitly disabled; existing custom settings and admin-saved
-settings retain precedence. See [OIDC configuration compatibility (v2.1.1)](#doc-docs-oidc-configuration-compatibility).
+settings retain precedence. See [OIDC configuration compatibility (v2.1.2)](#doc-docs-oidc-configuration-compatibility).
 
 Create a **confidential** authorization-code client in your IdP. Set the allowed redirect URI to the public HTTPS origin + `/login/oauth2/code/clamav` and allowed post-logout URL to your login page. Configure claims/scope mappings to expose exact group names; do not assume `groups` exists by default. Use the IdP's exact issuer URL from its `/.well-known/openid-configuration` response (must be HTTPS). No insecure issuer, arbitrary issuer fallback, or automatic email linking.
 
@@ -5990,7 +5989,7 @@ Automated tests cover role mapping, claim parsing, identity separation, H2 V3 mi
 <!-- BEGIN: docs/PHASE31_LDAP_TLS_AND_SAVE_DIAGNOSTICS.md -->
 ### LDAP TLS trust and configuration diagnostics
 
-This historical Phase 3.1 topic now follows the v2.1.1 Configuration Center workflow. LDAP configuration is edited only under **Configuration Center → Identity & API → LDAP / Active Directory**. Provider changes require restart. Keep a working local administrator for recovery.
+This historical Phase 3.1 topic now follows the v2.1.2 Configuration Center workflow. LDAP configuration is edited only under **Configuration Center → Identity & API → LDAP / Active Directory**. Provider changes require restart. Keep a working local administrator for recovery.
 
 #### Trust a private directory CA
 
@@ -6081,7 +6080,7 @@ Restricted pagination walks all candidate **metadata** in batches of 500 with a 
 
 ```bash
 mvn verify
-python3 tools/verify-token-path-scopes.py --jar target/clamav-web-client-2.1.1.jar
+python3 tools/verify-token-path-scopes.py --jar target/clamav-web-client-2.1.2.jar
 ```
 
 `ApiV1PathScopeIntegrationTest` uses real H2/JPA with case-insensitive string columns; it verifies that SQL equality actually overmatches case before checking that API results/counts remain correct. It covers lists, details, progress, own/foreign uploads, endpoint intersections, audit filtering, escaped roots, 1,201 visible jobs across metadata batches, 501 audit events, symlink issuance/retargeting, alias changes immediately after authorization, deleted-file history, unavailable/legacy roots and invalid issuance inputs. Source-worker tests cover both PATH and WATCH redirection before any daemon command.
@@ -6412,7 +6411,7 @@ manual or integration validation step.
 
 ## API and integrations
 
-- [Official CLI — clamctl v2.1.1](#doc-docs-cli)
+- [Official CLI — clamctl v2.1.2](#doc-docs-cli)
 - [clamctl — ClamAV Web UI CLI (version inherited from root `pom.xml`)](#doc-cli-readme)
 - [Third-party notices for clamctl](#doc-cli-third-party-notices)
 - [ClamAV Web UI MCP server](#doc-docs-mcp)
@@ -6424,7 +6423,7 @@ manual or integration validation step.
 
 <a id="doc-docs-cli"></a>
 <!-- BEGIN: docs/CLI.md -->
-### Official CLI — clamctl v2.1.1
+### Official CLI — clamctl v2.1.2
 
 Use the public HTTPS URL in `clamctl`. For TLS termination at a reverse proxy
 or Ingress, enable `native` forwarded-header handling and allowlist the proxy
@@ -6460,7 +6459,7 @@ precedence, private CA support, credential storage and CI exit-code semantics.
   are absent/null rather than fabricated zeros. Raw commands, filenames and
   arbitrary daemon text are not exposed through this route.
 - The packaged OpenAPI `info.version` and the CLI take their version from the
-  root POM (`2.1.1`). The public API remains at `/api/v1`.
+  root POM (`2.1.2`). The public API remains at `/api/v1`.
 
 These are response additions and authenticated helper routes. No database schema,
 Maven dependency, endpoint, identity configuration or existing scan engine change
@@ -6474,13 +6473,13 @@ See [CLI quality checks](#doc-docs-issue54-cli-quality-signed-release) for the c
 <!-- BEGIN: cli/README.md -->
 ### clamctl — ClamAV Web UI CLI (version inherited from root `pom.xml`)
 
-`clamctl` 2.1.1 talks to the Web UI's `/api/v1` API. Each platform uses one executable;
+`clamctl` 2.1.2 talks to the Web UI's `/api/v1` API. Each platform uses one executable;
 Python, Java, Go, Docker and ClamAV are not required on the CLI machine. The Web UI
 server and its ClamD backend remain separate services.
 
 #### Ready-built executables
 
-Build outputs and GitHub release assets provide the following six executables. The **full-source archive does not contain generated binaries**; run `python3 scripts/issue54-cli-repro.py --out cli/dist` in a Git checkout with Go 1.25+ or download them from the [v2.1.1 GitHub release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1). The table shows paths produced by the source build.
+Build outputs and GitHub release assets provide the following six executables. The **full-source archive does not contain generated binaries**; run `python3 scripts/issue54-cli-repro.py --out cli/dist` in a Git checkout with Go 1.25+ or download them from the [v2.1.2 GitHub release](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2). The table shows paths produced by the source build.
 
 | Platform | Executable |
 |---|---|
@@ -6523,13 +6522,13 @@ release_dir=/path/to/downloads
 export GITHUB_REPOSITORY=Kosztyk/clamv-webui
 bash scripts/issue54-verify-cli-signature.sh \
   "$release_dir/clamctl-SHA256SUMS" \
-  "$release_dir/clamctl-SHA256SUMS.sigstore.json" v2.1.1
+  "$release_dir/clamctl-SHA256SUMS.sigstore.json" v2.1.2
 (cd "$release_dir" && sha256sum -c clamctl-SHA256SUMS)
 ```
 
 On macOS, use `shasum -a 256 -c clamctl-SHA256SUMS` for the final checksum step. Signature verification requires `cosign`. The expected keyless
 certificate identity is
-`https://github.com/Kosztyk/clamv-webui/.github/workflows/release.yml@refs/tags/v2.1.1`
+`https://github.com/Kosztyk/clamv-webui/.github/workflows/release.yml@refs/tags/v2.1.2`
 for that tag. The `--certificate-oidc-issuer` must equal
 `https://token.actions.githubusercontent.com`. The identity changes with the
 release tag. The Sigstore signature authenticates the manifest. The checksums then verify that each binary matches it.
@@ -6758,7 +6757,7 @@ The Web UI defaults to `none` for direct access. Use the public HTTPS URL in
 the MCP/`clamctl` configuration. See [proxy TLS setup](#doc-docs-reverse-proxy-tls)
 for the settings and `403 tls_required` troubleshooting.
 
-The official MCP server is included in `clamctl` v2.1.1. It bridges the Web UI's
+The official MCP server is included in `clamctl` v2.1.2. It bridges the Web UI's
 `/api/v1` REST API using the official Go MCP SDK, pinned to v1.9.1. No Python,
 Node.js, Go installation or additional runtime is needed to run the distributed
 binary. Deploy the updated Web UI server to obtain the new job diagnostics and
@@ -6780,7 +6779,7 @@ The MCP client launches this command and owns stdin/stdout. Only MCP JSON-RPC
 messages go to stdout. Startup and command errors go to stderr. Environment
 authentication uses `CLAMAV_API_TOKEN` (alias `CLAMAV_API_KEY`) or
 `CLAMAV_USERNAME` plus `CLAMAV_PASSWORD`. Use `--server`, `--config`, `--ca-file`
-and `--endpoint` exactly as for other CLI commands. HTTPS upstream certificate
+and `--endpoint` exactly as for other CLI commands. Saved credentials are bound to their configured server. If you change servers, sign in again or provide explicit credentials. HTTPS upstream certificate
 verification, redirect refusal and Basic-auth CSRF sessions remain enabled.
 
 Example for a client accepting the `mcpServers` format, such as Claude Desktop
@@ -6896,24 +6895,24 @@ It continues to omit server paths, raw detection JSON and raw exception text.
 | `PENDING` | The job has not finished and no quarantine location is recorded |
 | `RECORDED` | A successful quarantine operation recorded a location; this is not a current disk-presence check |
 | `FAILED` | A quarantine error was recorded; the infected verdict remains `VIRUS_FOUND` |
+| `INCOMPLETE` | The report was truncated. Some infected files may still need manual quarantine. |
 | `NOT_RECORDED` | A finished infected upload has no recorded quarantine operation, for example when quarantine is disabled |
 | `NOT_APPLICABLE` | A finished clean job has nothing to quarantine |
 | `UNKNOWN` | No reliable per-job evidence, including older PATH/WATCH detections that can quarantine files without recording their locations |
 
 `error` contains fixed `code`/`message` values for verdict `ERROR` or a recorded
-quarantine failure alongside verdict `VIRUS_FOUND`.
+quarantine failure or truncated report alongside verdict `VIRUS_FOUND`.
 Codes are `POLICY_REJECTED`, `NO_ELIGIBLE_FILES`, `CONFIGURATION_UNAVAILABLE`,
-`LIMIT_EXCEEDED`, `QUARANTINE_FAILED`, or the fallback `SCAN_FAILED`. An administrator can use the job
+`LIMIT_EXCEEDED`, `QUARANTINE_FAILED`, `DETECTION_REPORT_TRUNCATED`, or the fallback `SCAN_FAILED`. An administrator can use the job
 ID to investigate private diagnostic details in server logs. The bridge does not
 make historical quarantine state more certain than the server record allows.
 
-In 2.1.1, `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` can return the
+In 2.1.2, strict clients should also accept `INCOMPLETE` and `DETECTION_REPORT_TRUNCATED` for partial reports. In 2.1.1, `GET /api/v1/jobs` and `GET /api/v1/jobs/{id}` can return the
 `FAILED` quarantine status and the `QUARANTINE_FAILED` error code. Regenerate
 clients that validate these fields against the closed enums from earlier
 OpenAPI documents.
 
-An error object alongside `VIRUS_FOUND` reports incomplete quarantine, not a
-replacement scan verdict. CLI/MCP consumers must continue treating the malware
+A `VIRUS_FOUND` verdict remains positive even if the report is incomplete or quarantine failed. CLI/MCP consumers must continue treating the malware
 detection as positive. See [upload and quarantine behavior](#doc-docs-upload-filenames).
 
 The health DTO adds `signatureDatabaseTimestamp`, an RFC 3339 UTC timestamp
@@ -7003,7 +7002,7 @@ Reference documentation used for the protocol and examples:
 
 <a id="doc-integration"></a>
 <!-- BEGIN: INTEGRATION.md -->
-### ClamAV Web UI v2.1.1 and the external REST scanner
+### ClamAV Web UI v2.1.2 and the external REST scanner
 
 The optional REST integration connects the Web UI to one compatible external scanner, such as `clamav-rest-api:1.6.13-kosz.1`. Direct ClamD scanning and the Web UI's own `/api/v1` work independently. Leave the external REST URL blank if you use only ClamD.
 
@@ -7066,7 +7065,8 @@ The API's `/stats` contains application job statistics, not daemon threads, RAM 
 - Job filters: status, sync/async mode, infected/clean, exact request ID, creation-time range. Date inputs use your browser timezone; daily report buckets use UTC.
 - Generate analytics and CSV/JSON exports use the **applied** filters and **terminal** jobs only. Select completed/failed or all statuses for history reports; queued/running filters produce no terminal results.
 - Lifetime dashboard totals come from `/stats`. Reports use `/history` and can only describe retained jobs, governed by API `APP_HISTORY_LIMIT` and `APP_HISTORY_DAYS`.
-- Reports show included and matching retained job counts. The default cap is 5,000 jobs with a bounded collection time; partial reports are explicitly labelled. Narrow the date range to collect fewer records. JSON includes coverage metadata; CSV exposes it through response headers and a GUI download message.
+- The report uses the same cached history response as the jobs table. The default local cap is 5,000 jobs. An external scanner may return fewer records in a page. Filters apply to that snapshot. A partial report means the upstream service advertised more rows or the local cap was reached with additional matches. Use the scanner’s own paginated history to retrieve omitted rows.
+- The GUI requests file-level reports from `/rest-monitor/export?detail=files` with `format=json` or `format=csv`. Omitting `detail` keeps the job-level export schema. JSON includes `included_jobs`, `matching_retained_jobs` and `truncated`. CSV carries the same information in the `X-Report-Included-Jobs`, `X-Report-Matching-Retained-Jobs` and `X-Report-Truncated` headers. The matching total is unknown when the scanner does not provide enough information. The original job-level `/rest-monitor/analytics` and `/rest-monitor/export` endpoints remain available.
 - CSV has one row per file, including signatures and errors; spreadsheet formula prefixes are neutralized.
 - Reports are live snapshots, not a durable audit archive. Retention changes and jobs finishing during collection can change coverage. Save exports if you need longer history.
 - Failed jobs may contain successful or infected file results from before the failure. Reports count those files without treating the overall job as completed/clean.
@@ -7361,7 +7361,7 @@ result. All defaults below are part of the application source and are included
 by a normal build:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 No helper script or build flag is required. The archive also retains issue
@@ -7558,9 +7558,9 @@ Webhook delivery now requires a Configuration Center signing key (≥32 UTF-8 by
 <!-- BEGIN: docs/PROMETHEUS_GRAFANA_METRICS.md -->
 ### Prometheus / Grafana metric contract (issue #7)
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
-This guide applies to application v2.1.1. The existing LDAP/OIDC changes, database setup and
+This guide applies to application v2.1.2. The existing LDAP/OIDC changes, database setup and
 mounted configuration/data remain compatible. No database migration is required.
 
 #### Public metrics
@@ -7674,7 +7674,7 @@ The distinct exact-signature meter budget is fixed for the process lifetime, so 
 
 #### Baseline and version
 
-The current application release is **v2.1.1**, retaining the seven Phase 4 roadmap items. This operations guide does not claim production validation. No database migration is necessary. Previous settings and mounted `./data` / `./conf` are preserved.
+The current application release is **v2.1.2**, retaining the seven Phase 4 roadmap items. This operations guide does not claim production validation. No database migration is necessary. Previous settings and mounted `./data` / `./conf` are preserved.
 
 #### Scope
 
@@ -7682,7 +7682,7 @@ The current application release is **v2.1.1**, retaining the seven Phase 4 roadm
 - Scan metrics: completed jobs counted **once at ScanExecutionService's common terminal completion boundary**, using `clamav_scans_total` with lowercase `type` and `verdict` labels. Timer histograms record execution time with lowercase `type`, excluding time spent in QUEUED state. `clamav_viruses_detected_total{signature="..."}` counts unique file/signature detections from stored results; file paths never become labels. The legacy aggregate completion/detection counters remain available. See [Prometheus / Grafana metric contract (issue #7)](#doc-docs-prometheus-grafana-metrics) for the full public contract and compatibility details.
 - Current `QUEUED`/`RUNNING` job gauges query the database every 15s; worker utilization from the ThreadPoolExecutor. A DB outage reports `clamav_scan_database_available 0` and `-1` for unavailable job counts; do not interpret -1 as a valid count.
 - ClamdTop snapshots: one polling service (default 30s) samples at most 12 enabled endpoints and uses **fixed slot labels `0..11`**. Canonical gauges export queue depth, live/idle/busy/max threads, pool memory in bytes and signature database version/timestamp/age. Native `QUEUE: 0 items` is supported without inventing a queue capacity; repeated pool sections are aggregated. Unavailable snapshots have **NaN numeric values** and `available=0`, `stale=1`. Missing memory or timestamp fields remain unknown. Slot-to-endpoint mapping appears in Administration → Configuration. Filepaths, users, job IDs and endpoint names do not enter metric labels; engine signatures appear only on the dedicated detection counter.
-- Config observation and synchronization: explicitly mounted `clamd.conf` / `freshclam.conf`, comments and quoting support, repeated options and bounded includes, secret redaction. An explicit clamd path enables synchronization of the endpoint named `default` and its scan policy; set `CLAMAV_CONFIG_DISCOVERY_ENABLED=false` for inspection only. File updates do **not** reload ClamD or change allowed roots. The configuration page shows sampled VERSION/STATS beside desired file values and the effective client policy. See [Mounted ClamAV configuration synchronization — v2.1.1](#doc-docs-daemon-configuration-sync).
+- Config observation and synchronization: explicitly mounted `clamd.conf` / `freshclam.conf`, comments and quoting support, repeated options and bounded includes, secret redaction. An explicit clamd path enables synchronization of the endpoint named `default` and its scan policy; set `CLAMAV_CONFIG_DISCOVERY_ENABLED=false` for inspection only. File updates do **not** reload ClamD or change allowed roots. The configuration page shows sampled VERSION/STATS beside desired file values and the effective client policy. See [Mounted ClamAV configuration synchronization — v2.1.2](#doc-docs-daemon-configuration-sync).
 
 #### Secure metrics (must configure before scraping)
 
@@ -8025,11 +8025,11 @@ Included `Issue35MetricCardinalityTest` feeds **10,000 distinct signatures** and
 - [Pull request checklist](#doc-github-pull-request-template)
 - [ClamAV Web UI — maintainer release procedure](#doc-release)
 - [Publish the full application source to GitHub](#doc-docs-publishing)
-- [Source-package privacy and integrity — v2.1.1](#doc-docs-source-package-privacy)
+- [Source-package privacy and integrity — v2.1.2](#doc-docs-source-package-privacy)
 - [Issue #37 — minimal Web UI runtime, liveness and dependency hygiene](#doc-docs-issue37-container-maintenance)
 - [Issue #45: supply-chain and CI controls](#doc-docs-security-issue45-supply-chain)
 - [Vendored browser libraries (issue #45)](#doc-src-main-resources-static-js-vendored)
-- [CVE-2026-107891 — Alpine 3.24 musl VEX handling](#doc-docs-vex-cve-2026-107891)
+- [CVE-2026-107891 — Alpine 3.25 musl fix](#doc-docs-vex-cve-2026-107891)
 - [Issue #46 — service-layer maintenance and transaction parity](#doc-docs-maintenance-issue46-service-layer-cleanup)
 - [Issue #48 — One always-reporting GitHub CI required check](#doc-docs-issue48-ci-required-gate)
 - [Issue #49 — verified, tag-triggered GitHub releases](#doc-docs-issue49-verified-release-pipeline)
@@ -8119,7 +8119,7 @@ its required checks. Nothing in a GitHub release deploys to a production server.
 
 1. Choose the version. Set the canonical application version in the root
    `pom.xml` `<version>`. Keep build-time placeholders intact. Update the display
-   text, documentation, examples, ZIP validation and test fixtures together. The current patch release is `2.1.1` and uses the exact tag **`v2.1.1`**.
+   text, documentation, examples, ZIP validation and test fixtures together. The current patch release is `2.1.2` and uses the exact tag **`v2.1.2`**.
    Prerelease forms such as the historical `v2.1.0-beta2` remain historical;
    uppercase legacy tags are not the format for new releases.
 2. Open a PR against `main`; complete the [Pull request checklist](#doc-github-pull-request-template)
@@ -8160,8 +8160,8 @@ git switch main
 git pull --ff-only origin main
 python3 scripts/check-versions.py
 # Replace this example with the exact pom.xml version. Do NOT reuse a tag.
-git tag -a v2.1.1 -m 'ClamAV Web UI v2.1.1'
-git push origin v2.1.1
+git tag -a v2.1.2 -m 'ClamAV Web UI v2.1.2'
+git push origin v2.1.2
 ```
 
 A tag pushed to another branch, an unapproved commit, or a version different
@@ -8177,11 +8177,11 @@ For a no-publication diagnostic of an **existing tag**, the release workflow
 has `workflow_dispatch`; manual runs **cannot** write the image/release:
 
 ```bash
-gh workflow run release.yml --ref v2.1.1 -f tag=v2.1.1
+gh workflow run release.yml --ref v2.1.2 -f tag=v2.1.2
 ```
 
 Use the tag as the workflow ref as well as the input. The CLI signature verifier checks
-the exact workflow identity under `refs/tags/v2.1.1`. A manual run builds and checks
+the exact workflow identity under `refs/tags/v2.1.2`. A manual run builds and checks
 the release artifacts. The image promotion, draft and publication jobs only run on a tag push.
 
 ##### GitHub downloads without a registry update
@@ -8237,11 +8237,11 @@ an updated source PR, then use a **new tag/version**.
 #### 4. Post-release verification and communication
 
 ```bash
-gh release view v2.1.1 --repo Kosztyk/clamv-webui
+gh release view v2.1.2 --repo Kosztyk/clamv-webui
 # Download, then run: (the release publishes SHA256SUMS and signed CLI checksums)
 sha256sum -c SHA256SUMS
 # For the image, obtain the exact published digest from the release evidence:
-docker pull ghcr.io/kosztyk/clamav-web-client:2.1.1
+docker pull ghcr.io/kosztyk/clamav-web-client:2.1.2
 # Verify signatures against the exact trusted GitHub Actions identity/issuer,
 # not just that *some* signature exists (see DOCUMENTATION.md#doc-docs-issue51-signed-ghcr-release).
 ```
@@ -8252,14 +8252,13 @@ and that Docker Scout reports VEX statements from the registry for the published
 the VEX product must still name the exact immutable digest. Announce changes from [CHANGELOG](#doc-changelog) and generated GitHub
 notes. Document upgrade migrations and backup/restore paths. A published release
 is **not** a Docker Hub push and does **not** restart any production container.
-If the same release is published separately to Docker Hub, authenticate to that
-registry and run:
+For a matching two-platform Docker Hub release, install Trivy, authenticate to the registry and run the following commands.
 
 ```bash
-bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:2.1.1 2.1.1
+bash scripts/attach-release-vex.sh docker.io/kosztyk/clamav-web-client:2.1.2 2.1.2
 
 # Scout trusts only Docker-authored VEX by default; explicitly trust this publisher:
-docker scout cves --org kosztyk --vex-author 'https://github.com/Kosztyk/clamv-webui' --only-vex-affected registry://docker.io/kosztyk/clamav-web-client:v2.1.1
+docker scout cves --org kosztyk --vex-author 'https://github.com/Kosztyk/clamv-webui' --only-vex-affected registry://docker.io/kosztyk/clamav-web-client:v2.1.2
 ```
 
 This lets Docker Scout apply the same digest-scoped assessment there. A production rollout is
@@ -8306,7 +8305,7 @@ a separate, scheduled approval using the verified image **digest** (see
 <!-- BEGIN: docs/PUBLISHING.md -->
 ### Publish the full application source to GitHub
 
-Use the `clamav-webui-v2.1.1-full-source.zip` asset from [v2.1.1](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1). Verify its SHA-256 against the release's `SHA256SUMS`. The archive contains `publish-clamav-webui.sh` and a regenerated `SOURCE_MANIFEST.sha256`. The automatic GitHub source snapshots use a different top-level directory and do not substitute for this asset.
+Use the `clamav-webui-v2.1.2-full-source.zip` asset from [v2.1.2](https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2). Verify its SHA-256 against the release's `SHA256SUMS`. The archive contains `publish-clamav-webui.sh` and a regenerated `SOURCE_MANIFEST.sha256`. The automatic GitHub source snapshots use a different top-level directory and do not substitute for this asset.
 
 #### macOS and Linux
 
@@ -8317,11 +8316,11 @@ Extract the verified ZIP and copy its `publish-clamav-webui.sh` beside the ZIP. 
 ```bash
 cd "$HOME/Downloads"
 bash ./publish-clamav-webui.sh \
-  ./clamav-webui-v2.1.1-full-source.zip \
+  ./clamav-webui-v2.1.2-full-source.zip \
   OWNER/REPOSITORY
 ```
 
-Replace `OWNER/REPOSITORY` with the intended existing GitHub repository. If the browser renamed a duplicate download with `(1)`, pass that actual filename in quotes. The ZIP's internal application directory remains `clamav-webui-v2.1.1/`.
+Replace `OWNER/REPOSITORY` with the intended existing GitHub repository. If the browser renamed a duplicate download with `(1)`, pass that actual filename in quotes. The ZIP's internal application directory remains `clamav-webui-v2.1.2/`.
 
 The script uses an installed `gh` or downloads the official GitHub CLI 2.103.3 asset for macOS/Linux on Apple Silicon/ARM64 or x86_64. It checks the pinned asset SHA-256 before running it. Downloaded CLI files are cached under the current account's local application-data directory. Checksums were checked against the official GitHub release API. No administrator installation or Homebrew is needed.
 
@@ -8336,19 +8335,19 @@ The publisher reads the repository's actual default branch instead of assuming `
 This validates ZIP integrity, safe paths, complete application files and every SHA-256 entry without using GitHub or the network:
 
 ```bash
-bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.1-full-source.zip --check
+bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.2-full-source.zip --check
 ```
 
 This prepares and displays the update in an isolated clone, with no commit or push:
 
 ```bash
-bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.1-full-source.zip OWNER/REPOSITORY --dry-run
+bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.2-full-source.zip OWNER/REPOSITORY --dry-run
 ```
 
 To publish a new branch and open a PR directly:
 
 ```bash
-bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.1-full-source.zip OWNER/REPOSITORY --pull-request
+bash ./publish-clamav-webui.sh ./clamav-webui-v2.1.2-full-source.zip OWNER/REPOSITORY --pull-request
 ```
 
 #### What gets published
@@ -8366,7 +8365,7 @@ Pushing source does not publish a GitHub release, build/push a Docker Hub image 
 Build this source normally:
 
 ```bash
-docker build --pull -t clamav-web-client:2.1.1-local .
+docker build --pull -t clamav-web-client:2.1.2-local .
 ```
 
 Then follow [README: Configuration Center](README.md#configure-the-app-with-configuration-center) or [README: docker-compose.yaml](README.md#configure-the-app-with-docker-composeyaml). No `build-and-start.sh --trusted-proxy` step is needed.
@@ -8376,9 +8375,9 @@ Official references: [GitHub CLI browser login](https://cli.github.com/manual/gh
 
 <a id="doc-docs-source-package-privacy"></a>
 <!-- BEGIN: docs/SOURCE_PACKAGE_PRIVACY.md -->
-### Source-package privacy and integrity — v2.1.1
+### Source-package privacy and integrity — v2.1.2
 
-The [v2.1.1 release](#doc-docs-releases-v2-1-1) packages tracked files under `clamav-webui-v2.1.1/` with a regenerated manifest. Check the ZIP against the release's `SHA256SUMS` before extracting or running any included script.
+The [v2.1.2 release](#doc-docs-releases-v2-1-2) packages tracked files under `clamav-webui-v2.1.2/` with a regenerated manifest. Check the ZIP against the release's `SHA256SUMS` before extracting or running any included script.
 
 This deliverable contains the complete application source, templates, static assets, database migrations, monitoring assets, CLI/MCP source, tests, Compose examples, documentation and publishing script. It contains no Git history, installed deployment state or generated client/server executables.
 
@@ -8397,14 +8396,14 @@ Keep server logs (`*.log`), backup files (`*.bak`) and deployment snapshots (`*.
 `SOURCE_MANIFEST.sha256` lists every application-package file except the manifest itself. The publisher verifies ZIP CRCs, manifest paths/file counts and every SHA-256 entry before preparing a repository update. Its `--check` mode is offline and requires no GitHub login:
 
 ```bash
-bash publish-clamav-webui.sh /path/to/clamav-webui-v2.1.1-full-source.zip --check
+bash publish-clamav-webui.sh /path/to/clamav-webui-v2.1.2-full-source.zip --check
 ```
 
 To inspect an extracted source tree or full source ZIP with the reusable privacy rules:
 
 ```bash
 python3 tools/audit-source-package.py .
-python3 tools/audit-source-package.py /path/to/clamav-webui-v2.1.1-full-source.zip
+python3 tools/audit-source-package.py /path/to/clamav-webui-v2.1.2-full-source.zip
 ```
 
 For additional deployment-specific checks, pass `--deny-file /private/identifiers.json`. That private input accepts `literals` and `patterns` string lists; matched values are never printed. Keep that input outside the source tree. Built-in checks identify runtime-state files, common credential forms and workstation paths; no generic scanner can identify every unknown personal value by itself. The earlier manual review of supplied identifiers and binaries is separate from the automated release checks.
@@ -8423,10 +8422,10 @@ This change follows the #36 full-source archive; does not modify scan mode, the 
 #### What changed, and why
 
 - A dedicated build stage compiles upstream `clamdtop` against the packaged libxml2 ABI. The final image carries the ClamAV GPL notice. The runtime installs `clamav-libs`, curses and terminfo, the `util-linux-misc` PTY helper, and `curl`. ClamD and freshclam stay in the separate scanner service. Build and smoke checks start `clamdtop` to verify dynamic linkage.
-- The Maven stage uses Ubuntu Noble and the Java 21 runtime uses Alpine 3.24. Both bases are pinned to multi-platform digests for AMD64 and ARM64. Dependabot proposes digest updates for review.
+- The Maven stage uses Ubuntu Noble and the pinned Java 21 Temurin base starts on Alpine 3.24. After installing the custom signed APKs, the build upgrades the entire runtime to Alpine 3.25 using the two stable repositories. Both bases are pinned to multi-platform digests for AMD64 and ARM64. Dependabot proposes digest updates for review.
 - Until Alpine 3.24 packages the `CVE-2026-119602` fix, the build compiles the upstream `libmspack` 0.12alpha release, runs its tests, and installs it as a signed APK. Alpine's build tool tries the FreeBSD ports cache before the publisher unless a local mirror is configured. Both downloads must match the pinned upstream SHA-256. The runtime smoke test checks the installed version and starts ClamdTop. [Upstream source and release](https://www.cabextract.org.uk/libmspack/) · [Release announcement](https://seclists.org/oss-sec/2026/q4/686)
 - Fontconfig uses its libxml2 backend in the signed runtime APK. This preserves Java font discovery and removes Expat from the image while `CVE-2025-66382` is open. The build and smoke test check for Expat, and the smoke test resolves the installed DejaVu Sans font. [Upstream CVE tracker](https://github.com/libexpat/libexpat/issues/1076)
-- The native build and runtime use signed OpenSSL packages from Alpine 3.24, with a minimum version of 3.5.10-r0. The Docker build and the container smoke test check the installed versions of OpenSSL, libssl3 and libcrypto3. LLVM uses Alpine’s older libxml2 ABI while compiling ClamdTop. The runtime ships the ABI 16 package from libxml2 2.15.4. The build checks the installed OpenSSL, musl and libxml2 versions and verifies that the old Expat and libxml2 shared libraries are absent. The release image copies the updated root filesystem with Alpine’s installed-package database. BusyBox supplies the shell utilities. [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes/) · [Alpine 3.24 package](https://github.com/alpinelinux/aports/blob/3.24-stable/main/openssl/APKBUILD)
+- The native build and runtime use signed OpenSSL packages from their respective stable Alpine branches, with a minimum version of 3.5.10-r0. The Docker build and the container smoke test check the installed versions of OpenSSL, libssl3 and libcrypto3. LLVM uses Alpine’s older libxml2 ABI while compiling ClamdTop. The runtime ships the ABI 16 package from libxml2 2.15.4. The build checks the installed OpenSSL, musl and libxml2 versions and verifies that the old Expat and libxml2 shared libraries are absent. The release image copies the updated root filesystem with Alpine’s installed-package database. BusyBox supplies the shell utilities. [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes/) · [Alpine 3.24 package](https://github.com/alpinelinux/aports/blob/3.24-stable/main/openssl/APKBUILD)
 - Executable JAR drops unused H2 web console and mail starter. File-backed H2 **remains supported**. Historical `/h2` CSRF exemption and `X-Frame-Options: SAMEORIGIN` exception are removed; frame handling returns to DENY.
 - H2/PostgreSQL/MySQL/MariaDB JDBC and Flyway remain bundled deliberately; all are documented working deployment modes. Removing them by default would break deployments switching database engines without recompilation. Do not omit these silently.
 - Maven now targets Java 21, matching the Docker runtime. Running the standalone JAR on Java 17 is no longer supported.
@@ -8535,112 +8534,35 @@ Java builder/runtime images and the ClamAV scanner are pinned in `Dockerfile`, `
 
 <a id="doc-docs-vex-cve-2026-107891"></a>
 <!-- BEGIN: docs/VEX_CVE_2026_107891.md -->
-### CVE-2026-107891 — Alpine 3.24 musl VEX handling
+### CVE-2026-107891 — Alpine 3.25 musl fix
 
-#### Decision
+Alpine 3.25 records the musl fix in 1.2.6-r6. This image requires at least
+1.2.6-r7 for musl and musl-utils, 1.38.0-r13 for BusyBox, busybox-binsh and
+ssl_client, and 8.24.0-r0 for curl and libcurl. These revisions cover the
+19 Alpine findings reported on the v2.1.1b1 Web UI. The signed runtime
+repositories move together to Alpine 3.25. The final image retains the
+installed package inventory for scanners.
 
-The runtime remains on Alpine 3.24 `musl 1.2.6-r3`. Alpine's security tracker
-marks that branch/package revision fixed for CVE-2026-107891, while Docker
-Scout can report `1.2.6-r6` as the fixed revision by comparing against a
-different Alpine package branch. The release therefore records the branch
-backport as a narrowly scoped OpenVEX `not_affected` assessment rather than
-installing edge libc packages into the stable Alpine 3.24 runtime.
-
-Evidence:
-
-- Alpine security tracker: https://security.alpinelinux.org/vuln/CVE-2026-107891
-- Docker VEX guide: https://docs.docker.com/scout/how-tos/create-exceptions-vex/
-- Docker Scout VEX tutorial: https://docs.docker.com/learn/content/document-vulnerabilities-that-dont-affect-your-app/
-
-#### Release implementation
-
-`scripts/vex_release.py` generates the document after the pushed image digest is
-known. It fails closed unless all of the following remain true:
-
-- vulnerability: `CVE-2026-107891`
-- status: `not_affected`
-- justification: `inline_mitigations_already_exist`
-- subcomponents (matching Docker Scout 1.29+ Alpine package identities):
-  - `pkg:apk/alpine/musl@1.2.6-r3?arch=x86_64&os_name=alpine&os_version=3.24`
-  - `pkg:apk/alpine/musl@1.2.6-r3?arch=aarch64&os_name=alpine&os_version=3.24`
-- product: the exact image digest as a Docker PURL
-- advisory: Alpine's CVE-2026-107891 tracker entry
-
-Docker Scout requires the image digest as the `pkg:docker` version for an image
-whose SBOM comes from an attestation. A tag-only product can load successfully
-without matching the image, leaving the finding visible, so the generator never
-uses the release tag as the VEX product version.
-
-`.github/workflows/release.yml` then attaches the validated document through the
-existing GHCR staging tag with the SHA-pinned `docker/scout-action`, explicitly
-using OCI referrers and the `kosztyk` Scout organization. The OpenVEX product
-itself remains bound to the exact immutable digest and uses predicate type
-`https://openvex.dev/ns/v0.2.0`. A second Scout step verifies that the publisher
-author `https://github.com/Kosztyk/clamv-webui` is explicitly trusted and that
-`not_affected` findings are filtered before the release proceeds. The release
-artifact inventory also includes `CVE-2026-107891.vex.json`, and
-`scripts/release-assets.py` revalidates its image digest and package scope when
-assembling and approving a release.
-
-#### Docker Hub
-
-The project's verified release workflow intentionally publishes GHCR, not
-Docker Hub. VEX attestations are bound to the image in the target registry and
-do not automatically appear on a separately published Docker Hub repository.
-After pushing the corresponding Docker Hub image, authenticate to Docker Hub
-and Docker Scout and run:
+See the [Alpine 3.25 security database](https://secdb.alpinelinux.org/v3.25/main.json).
+The Dockerfile and the smoke test check installed versions. Scan the actual
+artifact again after every rebuild.
 
 ```bash
-bash scripts/attach-release-vex.sh \
-  docker.io/kosztyk/clamav-web-client:2.1.1 \
-  2.1.1
+docker scout cves local://kosztyk/clamav-web-client:v2.1.1b2
 ```
 
-The helper resolves the current immutable digest first, refuses unexpected
-repositories, generates a fresh digest-scoped VEX document, validates it, and
-then attaches through Docker Scout's normal attestation backend with
-`docker scout attestation add --org kosztyk`. For Docker Hub the helper normalizes
-`docker.io/kosztyk/...` to the short `kosztyk/...` reference before attaching; this
-avoids the older full-reference `:latest` resolution problem while keeping the VEX
-discoverable by `docker scout cves` and `docker scout attestation list`. It does not
-push or modify image layers.
+The beta image needs no exception. The multi-platform release workflow
+records a digest-scoped OpenVEX statement with status `fixed`. It reads
+the exact Alpine 3.25 musl versions from the two Trivy CycloneDX SBOMs,
+checks both architectures and rejects missing or stale evidence. A move
+beyond musl 1.2.6 requires review of that evidence rule. The package checks
+allow newer security revisions.
 
-Docker Scout intentionally trusts only Docker-authored VEX by default
-(`--vex-author` defaults to `<.*@docker.com>`). A plain third-party scan can
-therefore show this publisher-authored VEX in the output while still counting
-the CVE. To apply the assessment, explicitly trust this repository's VEX author
-and filter `not_affected` statements:
+For separately published multi-platform Docker Hub releases,
+`scripts/attach-release-vex.sh` uses Trivy and Docker Scout to verify both
+architectures before attaching the record. Use a standard Scout scan without
+exceptions to verify a local single-platform candidate.
 
-```bash
-docker scout attest list \
-  registry://docker.io/kosztyk/clamav-web-client:2.1.1
-
-docker scout cves \
-  --org kosztyk \
-  --vex-author 'https://github.com/Kosztyk/clamv-webui' \
-  --only-vex-affected \
-  registry://docker.io/kosztyk/clamav-web-client:2.1.1
-```
-
-With that publisher trust decision, the scan should report that VEX statements
-were obtained from an attestation and CVE-2026-107891 should be filtered from
-the High count. This trust requirement is a Docker Scout safety feature; the
-project must not spoof a Docker-owned author merely to change default output.
-If the image digest changes, generate and attach a new statement; do not reuse
-the old document.
-
-#### Reassessment triggers
-
-Reassess and regenerate the VEX statement whenever any of these changes:
-
-- Alpine branch or base image
-- installed musl version
-- image digest
-- Alpine's CVE disposition
-- Docker Scout's advisory mapping or VEX matching behavior
-
-The VEX is an auditable exception for a distribution backport, not a blanket
-waiver for future images.
 <!-- END: docs/VEX_CVE_2026_107891.md -->
 
 <a id="doc-docs-maintenance-issue46-service-layer-cleanup"></a>
@@ -8838,24 +8760,24 @@ publish a draft manually in GitHub after verifying the assets.
 
 ##### Correct version and tag
 
-The current source is **`2.1.1`** in `pom.xml`, so the canonical final-release
-tag is **`v2.1.1`**. Historical prerelease spellings remain historical and are
+The current source is **`2.1.2`** in `pom.xml`, so the canonical final-release
+tag is **`v2.1.2`**. Historical prerelease spellings remain historical and are
 not reused. The release workflow requires the tag to match the Maven version
 exactly and to point at a commit already merged into `main` with a successful
 main-push `gate` run.
 
-Before tagging, confirm that `v2.1.1` does not already exist. Use the exact commit from the successful `main` push run, even if `main` advances during verification.
+Before tagging, confirm that `v2.1.2` does not already exist. Use the exact commit from the successful `main` push run, even if `main` advances during verification.
 
 ```bash
 git fetch origin main --tags
-git tag -a v2.1.1 -m 'ClamAV Web UI v2.1.1' "${VERIFIED_MAIN_SHA:?Set VERIFIED_MAIN_SHA to the green main commit}"
-git push origin v2.1.1
+git tag -a v2.1.2 -m 'ClamAV Web UI v2.1.2' "${VERIFIED_MAIN_SHA:?Set VERIFIED_MAIN_SHA to the green main commit}"
+git push origin v2.1.2
 ```
 
 Do not move or reuse an already published release tag. To rerun verification on GitHub without creating a release, dispatch the workflow against an existing tag.
 
 ```bash
-gh workflow run release.yml --ref main -f tag=v2.1.1
+gh workflow run release.yml --ref main -f tag=v2.1.2
 ```
 
 The tag must already exist in GitHub; dry-run still verifies its provenance
@@ -8890,7 +8812,7 @@ See [issue #51 guide](#doc-docs-issue51-signed-ghcr-release).
 <!-- BEGIN: docs/ISSUE50_VERSION_CONSISTENCY.md -->
 ### Issue #50 — One canonical release version
 
-**Canonical version:** top-level `<project><version>` in `pom.xml` (currently `2.1.1`). The spelling of a git release tag is always the lowercase `v` followed by the **exact** Maven version. Historical `V1.0.0` / `V2.0.0` tags and previous release documentation are not retroactively rewritten.
+**Canonical version:** top-level `<project><version>` in `pom.xml` (currently `2.1.2`). The spelling of a git release tag is always the lowercase `v` followed by the **exact** Maven version. Historical `V1.0.0` / `V2.0.0` tags and previous release documentation are not retroactively rewritten.
 
 #### What updates automatically
 
@@ -8911,7 +8833,7 @@ Only the six explicitly listed Maven resources are filtered. The delimiter is `@
 
 #### Release procedure
 
-The root `<project><version>` is `2.1.1`. For a future release, change this element and leave the Spring Boot parent version independent. Review versioned release examples and package defaults, then run the checks below.
+The root `<project><version>` is `2.1.2`. For a future release, change this element and leave the Spring Boot parent version independent. Review versioned release examples and package defaults, then run the checks below.
 
 ```bash
 python3 scripts/check-versions.py
@@ -8921,7 +8843,7 @@ python3 scripts/check-versions.py --verify-built
 (cd cli && go run ./tools/build.go -targets linux/amd64)
 ```
 
-After merging to `main`, wait for the successful required `gate` check and create a `v2.1.1` tag (never an uppercase `V`). `.github/workflows/release.yml` rejects a tag that differs from the POM or lacks a successful `main` gate, then verifies the full release build and package checksums. Maven and the Go build supply the application, OpenAPI and CLI versions. Update README, release notes, deployment examples and packaging scripts for the new release.
+After merging to `main`, wait for the successful required `gate` check and create a `v2.1.2` tag (never an uppercase `V`). `.github/workflows/release.yml` rejects a tag that differs from the POM or lacks a successful `main` gate, then verifies the full release build and package checksums. Maven and the Go build supply the application, OpenAPI and CLI versions. Update README, release notes, deployment examples and packaging scripts for the new release.
 
 When building a local Compose image:
 
@@ -8935,11 +8857,11 @@ The local image tag is `clamav-web-client:local` unless `CLAMAV_WEBUI_IMAGE_TAG`
 #### Failure-mode acceptance tests
 
 ```bash
-python3 scripts/check-versions.py --tag v2.1.1
+python3 scripts/check-versions.py --tag v2.1.2
 # PASS — tag and current POM version match.
 
 python3 scripts/check-versions.py --tag v2.1.0
-# FAIL — tag/POM mismatch on the 2.1.1 source.
+# FAIL — tag/POM mismatch on the 2.1.2 source.
 ```
 
 The regression suite simulates a POM-only bump and proves that no downstream version sources require manual modification. It intentionally corrupts the app version, OpenAPI, CLI, Compose, README and release gate independently and verifies each failure. With `--verify-built` the checker also inspects Maven-filtered `target/classes` to catch misconfigured resource filtering, missing files, or stale values.
@@ -9013,7 +8935,7 @@ runs the Web UI against an existing reachable clamd daemon. **The example does
 not package a second clamd process in the Web UI.**
 
 ```bash
-export CLAMAV_WEBUI_RELEASE_VERSION=2.1.1
+export CLAMAV_WEBUI_RELEASE_VERSION=2.1.2
 export CLAMAV_HOST=192.0.2.73                   # example: set your actual clamd host
 # First verify the release's version, signature and SHA256SUMS before deployment.
 docker compose -f docker-compose.ghcr.yml pull
@@ -9045,7 +8967,7 @@ digest in the commands:
 
 ```bash
 IMAGE='ghcr.io/kosztyk/clamav-web-client@sha256:<actual_64_hex_digest>'
-TAG='v2.1.1'
+TAG='v2.1.2'
 COSIGN_IDENTITY="https://github.com/Kosztyk/clamv-webui/.github/workflows/release.yml@refs/tags/$TAG"
 cosign verify \
   --certificate-identity "$COSIGN_IDENTITY" \
@@ -9057,7 +8979,7 @@ cosign verify-attestation --type cyclonedx \
   "$IMAGE"
 ```
 
-For stable `v2.1.1`, the expected tags are `2.1.1`, `2.1`, `latest`.
+For stable `v2.1.2`, the expected tags are `2.1.2`, `2.1`, `latest`.
 Prereleases receive only a prerelease-specific alias.
 
 Publication of the GitHub draft is separate and requires either a manual publication or the approved [protected workflow](#doc-docs-issue49-verified-release-pipeline). GHCR tags do not redeploy production. The previous Docker Hub
@@ -9081,24 +9003,13 @@ actual tag pull, cosign verification and published-digest smoke test succeed.
 
 #### CVE-2026-107891 OpenVEX evidence
 
-The release job generates `artifacts/image/CVE-2026-107891.vex.json` only after
-the immutable multi-architecture image digest exists. The product identifier is
-digest-scoped (`pkg:docker/...@sha256:...`) and the sole subcomponent is exactly
-qualified Alpine 3.24 `musl 1.2.6-r3` package PURLs for both `x86_64` and `aarch64`. The statement is `not_affected` with
-`inline_mitigations_already_exist`, documenting Alpine 3.24's backported fix.
-
-The workflow validates the document locally and then uses the SHA-pinned Docker
-Scout action to attach it through the existing staging tag via OCI referrers
-(`organization: kosztyk`, `referrer: true`) while the VEX product remains bound
-to the exact pushed digest, with predicate type `https://openvex.dev/ns/v0.2.0`.
-A follow-up Scout CVE check explicitly trusts the publisher VEX author and filters
-`not_affected` findings. A failure to generate, validate, attach, or apply the VEX
-statement blocks the image release. The same JSON is carried
-into the signed-image artifact and the checksummed GitHub release assets.
-
-For a separately published Docker Hub copy, the GHCR attestation does not move
-across registries. Run `scripts/attach-release-vex.sh` against the Docker Hub
-reference after that image is pushed. See [CVE-2026-107891 — Alpine 3.24 musl VEX handling](#doc-docs-vex-cve-2026-107891).
+After scanning the published multi-architecture digest, the workflow uses
+the two CycloneDX SBOMs to generate `artifacts/image/CVE-2026-107891.vex.json`.
+Both the packaging and approval checks verify the package identities against
+the SBOMs and the product against the image digest. The statement records a
+fixed package and carries no vulnerability exemption. The existing Scout,
+signing and digest verification steps still run before promotion.
+See [CVE-2026-107891 — Alpine 3.25 musl fix](#doc-docs-vex-cve-2026-107891).
 <!-- END: docs/ISSUE51_SIGNED_GHCR_RELEASE.md -->
 
 <a id="doc-docs-issue52-security-scanning-gates"></a>
@@ -9304,7 +9215,7 @@ cosign sign-blob --yes --new-bundle-format \
 
 Cosign uses GitHub OIDC keyless signing; no repository signing key or private-key secret is required. The signing identity is restricted to the **exact tag-triggered** `.github/workflows/release.yml` path and the GitHub OIDC issuer. The draft and approved publication jobs reverify **the signature, signer identity and SHA-256 data**, not just the existence of the bundle. The image-signing and digest-smoke workflow from issue #51 remains required.
 
-The automated release workflow includes all six CLI executables, `clamctl-SHA256SUMS`, `clamctl-SHA256SUMS.sigstore.json`, and the release-wide `SHA256SUMS`. The checks in `scripts/release-assets.py` cover the signed CLI inventory and its bundle. Check the GitHub release's assets for signed binaries and their verification files. [Release notes](#doc-docs-releases-v2-1-1)
+The automated release workflow includes all six CLI executables, `clamctl-SHA256SUMS`, `clamctl-SHA256SUMS.sigstore.json`, and the release-wide `SHA256SUMS`. The checks in `scripts/release-assets.py` cover the signed CLI inventory and its bundle. Check the GitHub release's assets for signed binaries and their verification files. [Release notes](#doc-docs-releases-v2-1-2)
 
 ##### Verification by users
 
@@ -9313,7 +9224,7 @@ Download the six CLI binaries and both `clamctl-SHA256SUMS*` assets from the sam
 ```bash
 export GITHUB_REPOSITORY=Kosztyk/clamv-webui
 bash scripts/issue54-verify-cli-signature.sh \
-  clamctl-SHA256SUMS clamctl-SHA256SUMS.sigstore.json v2.1.1
+  clamctl-SHA256SUMS clamctl-SHA256SUMS.sigstore.json v2.1.2
 sha256sum -c clamctl-SHA256SUMS
 ```
 
@@ -9330,7 +9241,7 @@ On macOS use `shasum -a 256 -c clamctl-SHA256SUMS`. Check a specific file with `
 <!-- BEGIN: docs/ISSUE55_API_CONTRACT_GATE.md -->
 ### Issue #55 — API v1 contract, response validation and breaking-change gate
 
-The packaged OpenAPI version for this release is `2.1.1`. The public route prefix remains `/api/v1`.
+The packaged OpenAPI version for this release is `2.1.2`. The public route prefix remains `/api/v1`.
 
 #### Why this is necessary
 
@@ -9352,7 +9263,7 @@ The final GitHub branch protection check remains **only `gate`**. A docs-only PR
 
 #### Breaking-change policy
 
-CI and release checks resolve the previous published stable release with `scripts/issue58-resolve-predecessor.py --stable-only` and record its immutable commit in `artifacts/api-contract/predecessor.json`. For the 2.1.1 patch, the comparison is against v2.1.0. The historical `V2.0.0` fallback and `docs/api-baselines/issue54-clamav-v1.yaml` snapshot do not replace the resolved baseline.
+CI and release checks resolve the previous published stable release with `scripts/issue58-resolve-predecessor.py --stable-only` and record its immutable commit in `artifacts/api-contract/predecessor.json`. For the 2.1.2 patch, the comparison is against v2.1.1. The historical `V2.0.0` fallback and `docs/api-baselines/issue54-clamav-v1.yaml` snapshot do not replace the resolved baseline.
 
 `oasdiff` treats removal of a path or method, deleting an expected response field, incompatible parameter/schema changes or response code removals as incompatibilities. Errors and unreviewed warnings **fail the job and block a release**. The policy intentionally requires fixing the incompatibility or publishing a new versioned API route; simply increasing the artifact version does **not** silently exempt a breaking change to the stable `/api/v1` contract. If a future major version intentionally breaks clients, it must be introduced under a new versioned prefix with its own explicit contract and baseline.
 
@@ -9384,7 +9295,7 @@ mvn -B -ntp '-Dtest=Issue55OpenApiContractIntegrationTest,ApiV1ContractIntegrati
 mvn -B -ntp clean verify
 ```
 
-For the historical release check, run commands inside a real Git checkout with access to the full history and tags. The supplied source ZIP alone does not contain `.git` history and cannot perform tag-based `oasdiff` comparison without a repository clone. The `v2.1.1` release must be based on the exact green CI commit and the Maven version is already `2.1.1`, consistent with issue #50.
+For the historical release check, run commands inside a real Git checkout with access to the full history and tags. The supplied source ZIP alone does not contain `.git` history and cannot perform tag-based `oasdiff` comparison without a repository clone. The `v2.1.2` release must be based on the exact green CI commit and the Maven version is already `2.1.2`, consistent with issue #50.
 
 #### Acceptance testing
 
@@ -9494,7 +9405,7 @@ address is not an authentication secret, but exposing topology is undesirable.
 
 #### Baseline and invariant
 
-The upgrade job selects the newest eligible published predecessor. For 2.1.1, the v2.1.0 predecessor and candidate both use Flyway V12. Even without a new migration, the job exercises the same persisted records and encryption keys after the application upgrade.
+The upgrade job selects the newest eligible published predecessor. For 2.1.2, the v2.1.1 predecessor and candidate both use Flyway V12. Even without a new migration, the job exercises the same persisted records and encryption keys after the application upgrade.
 
 When building the exact v2.1.0 predecessor, the test preloads the libmspack source archive from the Debian mirror. The original host can time out. The test checks the historical Dockerfile hash and package checksum before passing the cache instruction to Docker on standard input. BuildKit verifies the archive SHA-256 and Alpine runs the original package checks. The tagged checkout stays unchanged. All other versions use their own Dockerfiles directly.
 
@@ -9580,12 +9491,40 @@ The live upgrade requires a Git checkout with Docker and access to GitHub, Maven
 
 ## Release history
 
+- [ClamAV Web UI v2.1.2](#doc-docs-releases-v2-1-2)
 - [ClamAV Web UI v2.1.1](#doc-docs-releases-v2-1-1)
 - [Changelog](#doc-changelog)
 - [ClamAV Web UI v2.1.0](#doc-docs-releases-v2-1-0)
 - [ClamAV Web UI v2.1.0 — final release](#doc-docs-release-notes-v2-1-0)
 - [ClamAV Web UI v2.1.0-beta2](#doc-docs-releases-v2-1-0beta2)
 - [ClamAV Web UI v2.1beta1 — Beta release notes](#doc-docs-releases-v2-1beta1)
+
+<a id="doc-docs-releases-v2-1-2"></a>
+<!-- BEGIN: docs/releases/v2.1.2.md -->
+### ClamAV Web UI v2.1.2
+
+ClamAV Web UI v2.1.2 keeps the Java 21 runtime and upgrades Spring Boot to 4.2.1 and embedded Tomcat to 11.0.30. It includes the fixes tested in v2.1.1b4.
+
+- **Scan results** preserve a detection when the detailed report is truncated or the first database write fails. A truncated report can require manual quarantine follow-up.
+- **CLI and MCP** share request validation, isolate concurrent sessions and retain available results when a batch wait fails. Clients that validate API enums should accept `INCOMPLETE` and `DETECTION_REPORT_TRUNCATED`.
+- **REST reports** flag partial histories and enforce a deadline while reading the response body. The Web UI ignores stale results after a selection changes.
+- **Configuration and authentication** protect the database selection during recovery, tighten account and token validation, and keep the legacy LDAP truststore password out of the JVM startup banner in the container.
+
+#### Upgrading from v2.1.1
+
+Back up the database, `conf/` and `data/` together. Extract the source in a **separate build directory**. Preserve your deployment's Compose file, environment, keys, mount paths and existing database. Ensure UID 10001 can create files under `/app/conf`. The database schema remains at Flyway V12. No new baseline or Compose change is required.
+
+Use **clamav-webui-v2.1.2-full-source.zip** for the complete Docker build context. Verify the download against `SHA256SUMS`, then run these commands from the extracted directory.
+
+```sh
+sha256sum -c SOURCE_MANIFEST.sha256
+docker build -t kosztyk/clamav-web-client:v2.1.2 .
+```
+
+The source archive includes the application and build instructions. Docker needs access to its base images, Alpine packages and build dependencies. The release also includes the executable Java JAR, six CLI binaries and signed CLI checksums. Container images are distributed separately.
+
+[User guide](https://github.com/Kosztyk/clamv-webui/blob/v2.1.2/DOCUMENTATION.md#doc-docs-complete-user-guide) · [Upgrade guide](https://github.com/Kosztyk/clamv-webui/blob/v2.1.2/DOCUMENTATION.md#doc-docs-update-and-verify) · [Changes since v2.1.1](https://github.com/Kosztyk/clamv-webui/compare/v2.1.1...v2.1.2)
+<!-- END: docs/releases/v2.1.2.md -->
 
 <a id="doc-docs-releases-v2-1-1"></a>
 <!-- BEGIN: docs/releases/v2.1.1.md -->
@@ -9622,7 +9561,17 @@ The entries below describe released source when a dated version heading is prese
 
 #### [Unreleased]
 
-##### Build
+#### [2.1.2] - 2026-12-28
+
+##### Fixed
+
+- Preserve malware detections across incomplete reports and failed writes, and avoid treating partial REST report pages as a complete history.
+- Isolate concurrent MCP sessions, validate CLI and API responses and keep completed results when a batch wait fails.
+- Protect external database selection during recovery and remove the legacy LDAP truststore password from the container JVM startup banner.
+
+##### Changed
+
+- Updated Spring Boot to 4.2.1. Upgrades from 2.1.1 keep the existing Flyway V12 schema. See the [release and upgrade notes](#doc-docs-releases-v2-1-2).
 
 - The Docker builder now uses Maven 3.10.2 and Temurin JDK 25 LTS. The application still targets Java 21 and uses the same Java 21 runtime image.
 - The standalone and shared-path Compose examples now use the same refreshed ClamAV 1.5.5 image as `Dockerfile.clamd`. If you set `CLAMAV_BASE_IMAGE` in `.env`, update it to match `.env.example` to use the new image.
@@ -9756,7 +9705,8 @@ The entries below describe released source when a dated version heading is prese
 
 - Historical GitHub release `V1.0.0`. Earlier history is preserved in Git.
 
-[Unreleased]: https://github.com/Kosztyk/clamv-webui/compare/v2.1.1...main
+[Unreleased]: https://github.com/Kosztyk/clamv-webui/compare/v2.1.2...main
+[2.1.2]: https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.2
 [2.1.1]: https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.1
 [2.1.0]: https://github.com/Kosztyk/clamv-webui/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Kosztyk/clamv-webui/releases/tag/V2.0.0
@@ -10894,7 +10844,7 @@ Run `mvn -B verify` or `docker compose build --no-cache clamav-web-client` on a 
 <!-- BEGIN: docs/PHASE31_AUTH_FORM_PERSISTENCE_LAYOUT_FIX.md -->
 ### v2.0.0 — Authentication form persistence and responsive shell fix
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
 This is a source-preserving maintenance update to the Phase 3.1 application. It does not change Flyway migrations, the PostgreSQL schema, configured provider credentials, scan jobs, the API, or the ClamdTop implementation.
 
@@ -10904,7 +10854,7 @@ This is a source-preserving maintenance update to the Phase 3.1 application. It 
 - Missing LDAP fields are listed explicitly. If `Enable LDAP login` is checked, an LDAPS or StartTLS URL, manager DN, base DN, user search filter, group search base, at least one explicit role group and a configured bind secret are required. Activation still requires a successful connection/TLS check. **To save a partially completed configuration, keep the provider disabled, then configure certificates, test, and enable it.**
 - Saving a new secret requires HTTPS. When terminating TLS at a reverse proxy, configure `native` forwarding and allowlist the proxy addresses so Spring sees the public HTTPS scheme. Password inputs are write-only. [Proxy TLS configuration](#doc-docs-reverse-proxy-tls)
 - Without JavaScript, the original redirects still function and retain non-secret draft fields after Test or validation failure. Secrets are never placed in flash messages or HTML.
-- The PJAX navigation cache does not store the Authentication page, preventing a stale provider state from being shown after Save.
+- Tab navigation fetches the current Authentication page after Save.
 - Sidebar grows with the full menu and page. Footer sits at the bottom of the main column on short pages, follows the content on long pages, and is included on login and error pages. App version remains **2.0.0**.
 
 #### How to verify
@@ -10931,7 +10881,7 @@ This is a source-preserving maintenance update to the Phase 3.1 application. It 
 <!-- BEGIN: docs/PHASE31_AUTH_MANAGEMENT.md -->
 ### ClamAV Web UI 2.0.0 — Phase 3.1 Authentication Management
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
 > Historical phase notes. In the Configuration Center edition, explicit deployment values override central and legacy UI settings; central identity changes require restart. Use [current Configuration Center instructions](#doc-docs-configuration-center) for precedence, encrypted configuration and recovery.
 
@@ -10999,7 +10949,7 @@ placeholder semantics are in [LDAP configuration compatibility](#doc-docs-ldap-c
 <!-- BEGIN: docs/PHASE31_AUTH_SAVE_HTTP405_ROOT_CAUSE.md -->
 ### v2.0.0 Phase 3.1 — Authentication Save HTTP 405 root-cause fix
 
-> **Current v2.1.1 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
+> **Current v2.1.2 configuration:** global application fields are edited only in Configuration Center. Former Settings/Authentication bookmarks redirect there; old provider, metrics and observer write routes are retired. Use Test connection, Review changes and Apply; restart provider changes when indicated. Diagnostic/client pages remain read-only. Earlier form behavior described below is historical. See [the consolidation audit](#doc-docs-configuration-consolidation) and [current setup](#doc-docs-configuration-center).
 
 #### Root cause (reproduced in Chromium)
 
@@ -11461,7 +11411,7 @@ does not require enabling Flyway baselining or resetting application data.
 <!-- BEGIN: docs/UPDATE_NOTES_2026_10_31.md -->
 ### 31 October 2026 — Configuration Center, runtime, proxy and webhook update
 
-For the current patch, see [v2.1.1 release notes](#doc-docs-releases-v2-1-1).
+For the current patch, see [v2.1.2 release notes](#doc-docs-releases-v2-1-2).
 
 These earlier [v2.1.0 notes](#doc-docs-release-notes-v2-1-0) cover issues
 [#10](https://github.com/Kosztyk/clamv-webui/issues/10),
